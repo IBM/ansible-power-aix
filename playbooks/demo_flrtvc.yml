@@ -14,24 +14,24 @@
     verbose_v: true
 
   tasks:
-    # - name: FLRTVC
-    #   flrtvc:
-    #     path: "{{ path }}"
-    #     verbose: "{{ verbose_v }}"
-    #     apar: "{{ apar }}"
-    #     force: "{{ force_v }}"
-    #     clean: "{{ clean_v }}"
-    #     check_only: "{{ check }}"
-    #     download_only: "{{ download_only }}"
-    #     extend_fs: "{{ extend }}"
-    #     protocol: "{{ protocol_v }}"
-    #   environment:
-    #     PATH: /usr/bin:/usr/sbin/:/opt/freeware/bin
-    #   register: result
-    # - name: Display flrtvc result
-    #   ansible.builtin.debug:
-    #     var: result
-    #     verbosity: 4
+    - name: FLRTVC
+      flrtvc:
+        path: "{{ path }}"
+        verbose: "{{ verbose_v }}"
+        apar: "{{ apar }}"
+        force: "{{ force_v }}"
+        clean: "{{ clean_v }}"
+        check_only: "{{ check }}"
+        download_only: "{{ download_only }}"
+        extend_fs: "{{ extend }}"
+        protocol: "{{ protocol_v }}"
+      environment:
+        PATH: /usr/bin:/usr/sbin/:/opt/freeware/bin
+      register: result
+    - name: Display flrtvc result
+      ansible.builtin.debug:
+        var: result
+        verbosity: 4
 
     - name: FLRTVC install fixes, removing only the installed efixes that block them
       ibm.power_aix.flrtvc:
