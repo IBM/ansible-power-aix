@@ -32,3 +32,21 @@
       ansible.builtin.debug:
         var: result
         verbosity: 4
+
+    - name: FLRTVC install fixes, removing only the installed efixes that block them
+      ibm.power_aix.flrtvc:
+        path: "{{ path }}"
+        verbose: "{{ verbose_v }}"
+        apar: "{{ apar }}"
+        force: true
+        force_scope: blocking
+        clean: "{{ clean_v }}"
+        extend_fs: "{{ extend }}"
+        protocol: "{{ protocol_v }}"
+      environment:
+        PATH: /usr/bin:/usr/sbin/:/opt/freeware/bin
+      register: result_blocking
+    - name: Display flrtvc blocking force result
+      ansible.builtin.debug:
+        var: result_blocking
+        verbosity: 2
