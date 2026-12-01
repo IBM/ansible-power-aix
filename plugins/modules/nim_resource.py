@@ -16,9 +16,9 @@ DOCUMENTATION = r'''
 author:
 - AIX Development Team (@pvtorres1703)
 module: nim_resource
-short_description: show/define/delete NIM resource object(s).
+short_description: show/define/delete/update NIM resource object(s).
 description:
-- This module facilitates the display, creation or deletion of NIM resource objects.
+- This module facilitates the display, creation, deletion or update of NIM resource objects.
 version_added: '1.5.0'
 requirements:
 - AIX >= 7.1 TL3
@@ -34,8 +34,14 @@ options:
     - C(show) shows all NIM resource objects. Can be used with options I(name) or I(object_type) to filter objects.
     - C(create) creates a NIM resource object. It requires options I(name), I(object_type) and I(attributes).
     - C(delete) deletes a NIM resource object. It requires option I(name).
+    - C(update) adds filesets from a source path or device to an existing C(lpp_source) resource.
+      It requires options I(name) and I(attributes).
+      Only C(lpp_source) resources are supported; any other type fails.
+      The I(attributes) dict must include C(source) (path or device, e.g. C(/dev/cd0) or
+      C(/path/to/filesets)). C(packages) defaults to C(all).
+      Equivalent CLI is C(nim -o update -a packages=all -a source=/dev/cd0 LPP_NAME).
     type: str
-    choices: [ show, create, delete ]
+    choices: [ show, create, delete, update ]
     required: true
   name:
     description:
@@ -55,7 +61,12 @@ options:
     required: false
   attributes:
     description:
-    - Specifies the attribute-value pairs required for I(action=create) or I(action=show)
+    - Specifies the attribute-value pairs required for I(action=create), I(action=show),
+      or I(action=update).
+    - For I(action=update), the following keys are recognised.
+    - C(source) - path or device containing the filesets (e.g. C(/dev/cd0), C(/mnt/pkgs)). Required.
+    - C(packages) - filesets to add; use C(all) to pull every fileset from the source. Defaults to C(all).
+    - Any other key is passed to C(nim -o update) as C(-a key=value).
     type: dict
     required: false
   showres:
@@ -150,6 +161,22 @@ EXAMPLES = r'''
   ibm.power_aix.nim_resource:
     action: delete
     name: spot_730
+
+- name: Update an existing lpp_source with all packages from a CD-ROM device.
+  ibm.power_aix.nim_resource:
+    action: update
+    name: lpp_source1
+    attributes:
+      packages: all
+      source: /dev/cd0
+
+- name: Update an existing lpp_source with all packages from a directory path.
+  ibm.power_aix.nim_resource:
+    action: update
+    name: lpp_730
+    attributes:
+      packages: all
+      source: /software/AIX7300_updates
 '''
 
 RETURN = r'''
@@ -405,6 +432,117 @@ def res_delete(nim_cmd, module):
     return
 
 
+def validate_update_attributes(module):
+    '''
+    Validate and normalise the attributes used by action=update.
+
+    - C(source) is required.
+    - C(packages) defaults to C(all).
+
+    arguments:
+        module  (dict): The Ansible module
+    note:
+        Exits with fail_json in case of error
+    return:
+        attributes (dict): normalised copy of the attributes
+    '''
+
+    attributes = dict(module.params['attributes'] or {})
+
+    if not attributes.get('source'):
+        results['msg'] = "attributes.source is required for action=update "\
+            "(path or device containing the filesets, e.g. /dev/cd0)."
+        module.fail_json(**results)
+    attributes.setdefault('packages', 'all')
+
+    return attributes
+
+
+def get_resource_type(module, name):
+    '''
+    Return the NIM type of the object named name.
+
+    arguments:
+        module  (dict): The Ansible module
+        name     (str): NIM object name
+    note:
+        Exits with fail_json if the object does not exist or lsnim fails
+    return:
+        object type (str)
+    '''
+
+    cmd = f'/usr/sbin/lsnim -l {name}'
+    return_code, stdout, stderr = module.run_command(cmd)
+
+    if return_code != 0:
+        results['cmd'] = cmd
+        results['stdout'] = stdout
+        results['stderr'] = stderr
+        results['rc'] = return_code
+        # 0042-053 The NIM object is not there.
+        if re.search(r"0042-053", stderr):
+            results['msg'] = f'There is no NIM object resource named {name}'
+        else:
+            results['msg'] = f'Error trying to display object {name}'
+        module.fail_json(**results)
+
+    info = build_dic(stdout)
+    return info.get(name, {}).get('type')
+
+
+def res_update(nim_cmd, module):
+    '''
+    Update an existing lpp_source with new filesets from a source path or
+    device.
+
+    Equivalent CLI:
+        nim -o update -a packages=all -a source=/dev/cd0 LPP_NAME
+
+    arguments:
+        nim_cmd (str): Path to the nim binary.
+        module  (dict): The Ansible module.
+    note:
+        Exits with fail_json in case of error.
+    return:
+        updated results dictionary.
+    '''
+
+    name = module.params['name']
+    attributes = validate_update_attributes(module)
+
+    object_type = get_resource_type(module, name)
+    if object_type != 'lpp_source':
+        results['msg'] = f'Resource {name} is of type {object_type}; '\
+            'action=update only supports lpp_source resources.'
+        module.fail_json(**results)
+
+    opts = ''
+    for attr, val in attributes.items():
+        opts += f' -a {attr}="{val}"'
+
+    cmd = nim_cmd + f' -o update{opts} {name}'
+    results['cmd'] = cmd
+
+    if module.check_mode:
+        results['msg'] = f'Command \'{cmd}\' preview mode, execution skipped.'
+        return
+
+    rc, stdout, stderr = module.run_command(cmd)
+
+    results['stdout'] = stdout
+    results['stderr'] = stderr
+
+    if rc != 0:
+        results['rc'] = rc
+        results['msg'] = f'Error trying to update NIM resource {name}'
+        module.fail_json(**results)
+
+    results['msg'] = f'Resource {name} updated successfully.'
+    results['changed'] = True
+
+    return
+
+
 def build_dic(stdout):
     """
     Build dictionary with the stdout info
@@ -536,7 +674,7 @@ def main():
     module = AnsibleModule(
 
         argument_spec=dict(
-            action=dict(type='str', required=True, choices=['show', 'create', 'delete']),
+            action=dict(type='str', required=True, choices=['show', 'create', 'delete', 'update']),
             name=dict(type='str'),
             object_type=dict(type='str'),
             attributes=dict(type='dict'),
@@ -545,6 +683,7 @@ def main():
         required_if=[
             ('action', 'create', ('name', 'object_type', 'attributes')),
             ('action', 'delete', ('name',), True),
+            ('action', 'update', ('name', 'attributes')),
         ],
         supports_check_mode=True
     )
@@ -569,6 +708,8 @@ def main():
         res_show(module)
     elif action == 'create':
         res_create(nim_cmd, module)
+    elif action == 'update':
+        res_update(nim_cmd, module)
     else:
         res_delete(nim_cmd, module)
 
