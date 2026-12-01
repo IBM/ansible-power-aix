@@ -8,6 +8,9 @@ __metaclass__ = type
 import unittest
 from unittest import mock
 import re
+import os
+import shutil
+import tempfile
 
 from ansible_collections.ibm.power_aix.plugins.modules import flrtvc
 
@@ -23,6 +26,7 @@ params = {
     'save_report': False,
     'verbose': False,
     'force': False,
+    'force_scope': 'all',
     'clean': False,
     'check_only': False,
     'download_only': False,
@@ -137,3 +141,155 @@ class TestRunParser(unittest.TestCase):
         flrtvc.results['meta'].update({'report': mock_https})
         flrtvc.run_parser(flrtvc.results['meta']['report'], self.localpatchserver, self.localpatchpath)
         self.assertTrue(_check_protocol('http', flrtvc.results['meta']['parse']))
+
+
+EMGR_LV3 = """EFIX ID:            1
+EFIX LABEL:         IJ1
+   LOCATION:          /usr/sbin/tcpdump
+   PACKAGE:           bos.net.tcp.client
+EFIX ID:            2
+EFIX LABEL:         IJ2
+   LOCATION:          /usr/bin/other
+   PACKAGE:           bos.other
+"""
+
+LSLPP = """bos.net:bos.net.tcp.client:7.3.1.0: : :C: :TCP client
+bos.other:bos.other:7.3.0.0: : :C: :Other
+"""
+
+
+def epkg_info(label, location, prereq_min='7.3.1.0', prereq_max='7.3.1.9'):
+    return (f"LABEL:            {label}\n"
+            "PACKAGING DATE:   Mon Oct  9 09:35:09 CDT 2017\n"
+            "   PACKAGE:       bos.net.tcp.client\n"
+            f"   LOCATION:      {location}\n"
+            f"bos.net.tcp.client {prereq_min} {prereq_max}\n")
+
+
+class TestBlockingEfix(unittest.TestCase):
+    def setUp(self):
+        self.module = mock.Mock()
+        self.module.debug.return_value = None
+        flrtvc.module = self.module
+        flrtvc.results = {'changed': False, 'msg': '', 'meta': {'messages': []}}
+        flrtvc.THRDS.clear()
+        self.tmp = tempfile.mkdtemp()
+        flrtvc.workdir = self.tmp
+        with open(os.path.join(self.tmp, 'lslpp.txt'), 'w') as f:
+            f.write(LSLPP)
+        with open(os.path.join(self.tmp, 'emgr.txt'), 'w') as f:
+            f.write(EMGR_LV3)
+        self.efixes = flrtvc.parse_emgr()
+        self.lpps = flrtvc.parse_lpps_info()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_remove_efix_labels(self):
+        out = "ID  LABEL  OPERATION  RESULT\n1   IJ1    REMOVE     SUCCESS\n"
+        self.module.run_command.return_value = (0, out, '')
+        self.assertTrue(flrtvc.remove_efix_labels(['IJ1']))
+        self.assertEqual(flrtvc.results['meta']['removed_efixes'], ['IJ1'])
+        self.assertTrue(flrtvc.results['changed'])
+
+    def test_remove_efix_labels_failure(self):
+        self.module.run_command.return_value = (0, "1   IJ1    REMOVE     FAILURE\n", '')
+        self.assertFalse(flrtvc.remove_efix_labels(['IJ1']))
+        self.assertNotIn('removed_efixes', flrtvc.results['meta'])
+        self.assertFalse(flrtvc.results['changed'])
+
+    def test_get_installp_filesets(self):
+        out = "#Package:Fileset:Level\nbos.net:bos.net.tcp.client:7.3.1.2:x\n"
+        self.module.run_command.return_value = (0, out, '')
+        self.assertEqual(flrtvc.get_installp_filesets('/d'), {'bos.net.tcp.client': '7.3.1.2'})
+
+    def test_installp_blocker_newer_level(self):
+        with mock.patch.object(flrtvc, 'get_installp_filesets', return_value={'bos.net.tcp.client': '7.3.1.2'}):
+            self.assertEqual(flrtvc.find_installp_blockers(['/d'], self.efixes, self.lpps), {'IJ1'})
+
+    def test_installp_no_blocker_same_level(self):
+        # update already applied: efix on that fileset does not block anything
+        with mock.patch.object(flrtvc, 'get_installp_filesets', return_value={'bos.net.tcp.client': '7.3.1.0'}):
+            self.assertEqual(flrtvc.find_installp_blockers(['/d'], self.efixes, self.lpps), set())
+
+    def test_installp_no_blocker_fileset_not_installed(self):
+        with mock.patch.object(flrtvc, 'get_installp_filesets', return_value={'x.y': '9.9.9.9'}):
+            self.assertEqual(flrtvc.find_installp_blockers(['/d'], self.efixes, self.lpps), set())
+
+    def test_check_epkgs_collects_only_locking_efix(self):
+        self.module.run_command.return_value = (0, epkg_info('IJ9', '/usr/sbin/tcpdump'), '')
+        blockers = set()
+        check, reject = flrtvc.check_epkgs(['/x/IJ9.epkg.Z'], self.lpps, self.efixes, blockers)
+        self.assertEqual(blockers, {'IJ1'})
+        self.assertEqual(check, [])
+        self.assertEqual(len(reject), 1)
+
+    def test_check_epkgs_prereq_failure_not_blocker(self):
+        # epkg not installable anyway: its locking efix must not be removed
+        self.module.run_command.return_value = (0, epkg_info('IJ9', '/usr/sbin/tcpdump', '7.3.2.0', '7.3.2.9'), '')
+        blockers = set()
+        flrtvc.check_epkgs(['/x/IJ9.epkg.Z'], self.lpps, self.efixes, blockers)
+        self.assertEqual(blockers, set())
+
+    def test_check_epkgs_unlocked_no_blocker(self):
+        self.module.run_command.return_value = (0, epkg_info('IJ9', '/usr/lib/free'), '')
+        blockers = set()
+        check, reject = flrtvc.check_epkgs(['/x/IJ9.epkg.Z'], self.lpps, self.efixes, blockers)
+        self.assertEqual(blockers, set())
+        self.assertEqual(check, ['/x/IJ9.epkg.Z'])
+
+    def test_remove_blocking_efix_nothing(self):
+        self.assertTrue(flrtvc.remove_blocking_efix(set()))
+        self.module.run_command.assert_not_called()
+
+    def test_remove_blocking_efix_end_to_end(self):
+        """IJ1 blocks IJ9: only IJ1 is removed, IJ2 kept, IJ9 accepted after recheck."""
+        state = {'emgr': EMGR_LV3}
+        calls = []
+
+        def run_command(cmd, **kwargs):
+            calls.append(cmd)
+            if isinstance(cmd, list) and cmd[:2] == ['/usr/sbin/emgr', '-r']:
+                # IJ1 is gone, only IJ2 remains installed
+                state['emgr'] = 'EFIX ID:            2' + EMGR_LV3.split('EFIX ID:            2')[1]
+                return (0, f"1   {cmd[-1]}    REMOVE     SUCCESS\n", '')
+            if isinstance(cmd, list) and cmd == ['/usr/sbin/emgr', '-lv3']:
+                return (0, state['emgr'], '')
+            return (0, epkg_info('IJ9', '/usr/sbin/tcpdump'), '')
+
+        self.module.run_command.side_effect = run_command
+        flrtvc.results['meta']['download'] = ['/x/IJ9.epkg.Z']
+        flrtvc.results['meta']['check'] = []
+        flrtvc.results['meta']['reject'] = ['IJ9.epkg.Z: installed efix IJ1 is locking /usr/sbin/tcpdump']
+
+        self.assertTrue(flrtvc.remove_blocking_efix({'IJ1'}))
+        removes = [c for c in calls if isinstance(c, list) and c[:2] == ['/usr/sbin/emgr', '-r']]
+        self.assertEqual(removes, [['/usr/sbin/emgr', '-r', '-L', 'IJ1']])
+        self.assertEqual(flrtvc.results['meta']['removed_efixes'], ['IJ1'])
+        self.assertEqual(flrtvc.results['meta']['check'], ['/x/IJ9.epkg.Z'])
+        self.assertEqual(flrtvc.results['meta']['reject'], [])
+
+
+class TestRunFlrtvcForceScope(unittest.TestCase):
+    def setUp(self):
+        flrtvc.module = mock.Mock()
+        flrtvc.results = {'changed': False, 'msg': '', 'meta': {'messages': []}}
+        flrtvc.workdir = '/nonexistent_dir_for_test'
+
+    def _run(self, force, scope):
+        with mock.patch.object(flrtvc, 'remove_efix') as rm, \
+                mock.patch.object(flrtvc, 'run_lslpp'), \
+                mock.patch.object(flrtvc, 'run_emgr'), \
+                mock.patch.object(flrtvc, 'wait_all'), \
+                mock.patch.object(flrtvc.time, 'sleep'):
+            flrtvc.run_flrtvc('/bin/flrtvc.ksh', {}, force, scope)
+        return rm
+
+    def test_force_all_removes_everything_up_front(self):
+        self.assertTrue(self._run(True, 'all').called)
+
+    def test_force_blocking_does_not_remove_up_front(self):
+        self.assertFalse(self._run(True, 'blocking').called)
+
+    def test_no_force_never_removes(self):
+        self.assertFalse(self._run(False, 'all').called)
