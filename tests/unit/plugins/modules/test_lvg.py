@@ -50,10 +50,10 @@ init_result = {
 class TestMakeVG(unittest.TestCase):
     def setUp(self):
         global params, init_result
-        lvg.result = init_result
+        lvg.result = copy.deepcopy(init_result)
         self.vg_name = params['vg_name']
         self.module = mock.Mock()
-        self.module.params = params
+        self.module.params = copy.deepcopy(params)
         self.module.fail_json = fail_json
         rc, stdout, stderr = (0, "sample stdout", "sample stderr")
         self.module.run_command.return_value = (rc, stdout, stderr)
@@ -66,24 +66,24 @@ class TestMakeVG(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Failed to create volume group"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_success_make_vg(self):
         lvg.make_vg(self.module, self.vg_name)
         result = copy.deepcopy(lvg.result)
         self.assertTrue(result['changed'])
         pattern = r"Volume group \w*\d* created"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
 
 class TestExtendVG(unittest.TestCase):
     def setUp(self):
         global params, init_result
-        lvg.result = init_result
+        lvg.result = copy.deepcopy(init_result)
         self.vg_name = params['vg_name']
         self.vg_state = True
         self.module = mock.Mock()
-        self.module.params = params
+        self.module.params = copy.deepcopy(params)
         self.module.fail_json = fail_json
         self.module.exit_json = exit_json
         rc, stdout, stderr = (0, "sample stdout", "sample stderr")
@@ -111,7 +111,7 @@ class TestExtendVG(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Unable to extend volume group.*because it is not varied on"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_no_change_extend_vg_pvs_already_in_vg(self):
         with mock.patch(self.ansible_module_path) as mocked_ansible_module, \
@@ -129,7 +129,7 @@ class TestExtendVG(unittest.TestCase):
         result = result.exception.args[0]
         self.assertFalse(result['changed'])
         pattern = r"No changes were needed"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_fail_extend_vg(self):
         rc, stdout, stderr = (1, "sample stdout", "sample stderr")
@@ -146,7 +146,7 @@ class TestExtendVG(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Failed to extend volume group"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_success_extend_vg(self):
         self.module.params['pvs'] = ["hdisk1", "hdisk2"]
@@ -162,17 +162,17 @@ class TestExtendVG(unittest.TestCase):
             result = copy.deepcopy(lvg.result)
             self.assertTrue(result['changed'])
             pattern = r"Volume group.*extended"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
 
 class TestChangeVG(unittest.TestCase):
     def setUp(self):
         global params, init_result
-        lvg.result = init_result
+        lvg.result = copy.deepcopy(init_result)
         self.vg_name = params['vg_name']
         self.vg_state = True
         self.module = mock.Mock()
-        self.module.params = params
+        self.module.params = copy.deepcopy(params)
         self.module.fail_json = fail_json
         self.module.exit_json = exit_json
         rc, stdout, stderr = (0, "sample stdout", "sample stderr")
@@ -203,9 +203,9 @@ class TestChangeVG(unittest.TestCase):
         result = result.exception.args[0]
         self.assertFalse(result['changed'])
         pattern = r"Volume group is already.*VG type"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
         pattern = r"No changes were needed"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_invalid_parameter_mirror_pool_change_vg(self):
         self.module.params['vg_type'] = "scalable"
@@ -214,7 +214,7 @@ class TestChangeVG(unittest.TestCase):
         result = copy.deepcopy(lvg.result)
         self.assertFalse(result['changed'])
         pattern = r"Attributes major_num, pp_size or mirror_pool"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_invalid_parameter_major_num_change_vg(self):
         self.module.params['vg_type'] = "scalable"
@@ -223,7 +223,7 @@ class TestChangeVG(unittest.TestCase):
         result = copy.deepcopy(lvg.result)
         self.assertFalse(result['changed'])
         pattern = r"Attributes major_num, pp_size or mirror_pool"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_invalid_parameter_pp_size_change_vg(self):
         self.module.params['vg_type'] = "scalable"
@@ -232,7 +232,7 @@ class TestChangeVG(unittest.TestCase):
         result = copy.deepcopy(lvg.result)
         self.assertFalse(result['changed'])
         pattern = r"Attributes major_num, pp_size or mirror_pool"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_no_change_change_vg_with_opt(self):
         self.module.params['vg_type'] = "scalable"
@@ -250,7 +250,7 @@ class TestChangeVG(unittest.TestCase):
         result = result.exception.args[0]
         self.assertFalse(result['changed'])
         pattern = r"No changes were needed"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_fail_change_vg(self):
         rc, stdout, stderr = (1, "sample stdout", "sample stderr")
@@ -263,7 +263,7 @@ class TestChangeVG(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Failed to modify volume group"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_success_change_vg(self):
         self.module.params['vg_type'] = "scalable"
@@ -274,17 +274,17 @@ class TestChangeVG(unittest.TestCase):
             result = copy.deepcopy(lvg.result)
             self.assertTrue(result['changed'])
             pattern = r"Volume group.*modified"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
 
 class TestReduceVG(unittest.TestCase):
     def setUp(self):
         global params, init_result
-        lvg.result = init_result
+        lvg.result = copy.deepcopy(init_result)
         self.vg_name = params['vg_name']
         self.vg_state = True
         self.module = mock.Mock()
-        self.module.params = params
+        self.module.params = copy.deepcopy(params)
         self.module.fail_json = fail_json
         rc, stdout, stderr = (0, "sample stdout", "sample stderr")
         self.module.run_command.return_value = (rc, stdout, stderr)
@@ -303,7 +303,7 @@ class TestReduceVG(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Volume group.*is deactivated"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_fail_vg_does_not_exist_reduce_vg(self):
         self.vg_state = None
@@ -313,7 +313,7 @@ class TestReduceVG(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Volume group.*does not exist"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_fail_completely_remove_reduce_vg(self):
         rc, stdout, stderr = (1, "sample stdout", "sample stderr")
@@ -327,7 +327,7 @@ class TestReduceVG(unittest.TestCase):
             result = result.exception.args[0]
             self.assertTrue(result['failed'])
             pattern = r"Unable to remove"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     def test_success_completely_remove_reduce_vg(self):
         self.module.params['pvs'] = None
@@ -337,7 +337,7 @@ class TestReduceVG(unittest.TestCase):
             result = copy.deepcopy(lvg.result)
             self.assertTrue(result['changed'])
             pattern = r"Volume group.*removed"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     def test_success_completely_remove_with_pvs_reduce_vg(self):
         self.module.params['pvs'] = ["hdisk1", "hdisk2", "hdisk3", "hdisk4"]
@@ -347,7 +347,7 @@ class TestReduceVG(unittest.TestCase):
             result = copy.deepcopy(lvg.result)
             self.assertTrue(result['changed'])
             pattern = r"Volume group.*removed"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     def test_fail_remove_some_pvs_reduce_vg(self):
         rc, stdout, stderr = (1, "sample stdout", "sample stderr")
@@ -361,7 +361,7 @@ class TestReduceVG(unittest.TestCase):
             result = result.exception.args[0]
             self.assertTrue(result['failed'])
             pattern = r"Failed to remove Physical volume"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     def test_success_some_remove_reduce_vg(self):
         self.module.params['pvs'] = ["hdisk1", "hdisk2", "hdisk3"]
@@ -371,17 +371,17 @@ class TestReduceVG(unittest.TestCase):
             result = copy.deepcopy(lvg.result)
             self.assertTrue(result['changed'])
             pattern = r"Physical volume.*removed from Volume group"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
 
 class TestVaryVG(unittest.TestCase):
     def setUp(self):
         global params, init_result
-        lvg.result = init_result
+        lvg.result = copy.deepcopy(init_result)
         self.vg_name = params['vg_name']
         self.vg_state = True
         self.module = mock.Mock()
-        self.module.params = params
+        self.module.params = copy.deepcopy(params)
         self.module.fail_json = fail_json
         rc, stdout, stderr = (0, "sample stdout", "sample stderr")
         self.module.run_command.return_value = (rc, stdout, stderr)
@@ -395,7 +395,7 @@ class TestVaryVG(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Volume group.*does not exist"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_vg_already_activated_varyon_vg(self):
         state = "varyon"
@@ -403,7 +403,7 @@ class TestVaryVG(unittest.TestCase):
         result = copy.deepcopy(lvg.result)
         self.assertFalse(result['changed'])
         pattern = r"Volume group.*is already active"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_fail_varyon_vg(self):
         rc, stdout, stderr = (1, "sample stdout", "sample stderr")
@@ -416,7 +416,7 @@ class TestVaryVG(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Failed to activate volume group"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_success_varyon_vg(self):
         state = "varyon"
@@ -425,7 +425,7 @@ class TestVaryVG(unittest.TestCase):
         result = copy.deepcopy(lvg.result)
         self.assertTrue(result['changed'])
         pattern = r"Volume group.*activated"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_vg_already_deactivated_varyoff_vg(self):
         state = "varyoff"
@@ -434,7 +434,7 @@ class TestVaryVG(unittest.TestCase):
         result = copy.deepcopy(lvg.result)
         self.assertFalse(result['changed'])
         pattern = r"Volume group.*is already deactivated"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_fail_varyoff_vg(self):
         rc, stdout, stderr = (1, "sample stdout", "sample stderr")
@@ -446,7 +446,7 @@ class TestVaryVG(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Failed to deactivate volume group"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_success_varyoff_vg(self):
         state = "varyoff"
@@ -455,4 +455,60 @@ class TestVaryVG(unittest.TestCase):
         result = copy.deepcopy(lvg.result)
         self.assertTrue(result['changed'])
         pattern = r"Volume group.*deactivated"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
+
+
+class TestFindVGState(unittest.TestCase):
+    def setUp(self):
+        lvg.result = dict(changed=False, msg='', cmd='', stdout='', stderr='')
+        self.module = mock.Mock()
+        self.module.params = copy.deepcopy(params)
+        self.module.fail_json = fail_json
+
+    def _set_lsvg(self, active, every):
+        def run_command(cmd):
+            return (0, active if cmd == 'lsvg -o' else every, '')
+        self.module.run_command.side_effect = run_command
+
+    def test_vg_active(self):
+        self._set_lsvg("rootvg\ntestvg\n", "rootvg\ntestvg\n")
+        self.assertTrue(lvg.find_vg_state(self.module, "testvg"))
+
+    def test_vg_varied_off(self):
+        self._set_lsvg("rootvg\n", "rootvg\ntestvg\n")
+        self.assertFalse(lvg.find_vg_state(self.module, "testvg"))
+
+    def test_vg_does_not_exist(self):
+        self._set_lsvg("rootvg\n", "rootvg\n")
+        self.assertIsNone(lvg.find_vg_state(self.module, "testvg"))
+
+    def test_vg_name_substring_of_existing_vg_is_not_a_match(self):
+        # Regression for issue 768: 'rootvg_clone' is a substring of
+        # 'rootvg_clone2' but is a different (non-existent) VG.
+        self._set_lsvg("rootvg\nrootvg_clone2\n", "rootvg\nrootvg_clone2\n")
+        self.assertIsNone(lvg.find_vg_state(self.module, "rootvg_clone"))
+        self.assertIsNone(lvg.find_vg_state(self.module, "vg"))
+
+
+class TestRunCmdFailureMessage(unittest.TestCase):
+    def setUp(self):
+        lvg.result = dict(changed=False, msg='', cmd='', stdout='', stderr='')
+        self.module = mock.Mock()
+        self.module.params = copy.deepcopy(params)
+        self.module.fail_json = fail_json
+
+    def test_stderr_included_in_failure_msg(self):
+        self.module.run_command.return_value = (
+            1, "", "0516-306 : Unable to find volume group testvg.")
+        with self.assertRaises(AnsibleFailJson) as result:
+            lvg.get_vg_props(self.module)
+        msg = result.exception.args[0]['msg']
+        self.assertIn("Failed to fetch volume group properties.", msg)
+        self.assertIn("0516-306", msg)
+
+    def test_empty_stderr_leaves_msg_unchanged(self):
+        self.module.run_command.return_value = (1, "", "  ")
+        with self.assertRaises(AnsibleFailJson) as result:
+            lvg.get_vg_props(self.module)
+        self.assertEqual(result.exception.args[0]['msg'],
+                         "Failed to fetch volume group properties.")
