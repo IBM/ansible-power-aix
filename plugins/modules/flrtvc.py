@@ -1098,6 +1098,20 @@ def run_parser(report, localpatchserver, localpatchpath):
     results['meta'].update({'parse': rows})
 
 
+def find_epkgs(path):
+    """
+    Find the efix packages below a directory
+    args:
+        path (str): The directory to search (recursively)
+    return:
+        The sorted list of absolute paths of the *.epkg.Z files found
+    """
+    epkgs = []
+    for root, _dirs, files in os.walk(path):
+        epkgs.extend(os.path.abspath(os.path.join(root, f)) for f in files if f.endswith('.epkg.Z'))
+    return sorted(epkgs)
+
+
 def run_downloader(urls, dst_path, resize_fs=True):
     """
     Download URLs and check efixes
@@ -1219,7 +1233,7 @@ def run_downloader(urls, dst_path, resize_fs=True):
                                     module.log(msg)
                                     results['meta']['messages'].append(msg)
 
-                        # Process nested tar files for installp packages
+                        # Process nested tar files for efixes and installp packages
                         # Skip if already processed (avoids duplicate work when multiple URLs point to same tardir)
                         if os.path.exists(tar_dir):
                             for subdir in os.listdir(tar_dir):
@@ -1298,9 +1312,9 @@ def run_downloader(urls, dst_path, resize_fs=True):
                                         module.log(msg)
                                         results['meta']['messages'].append(msg)
 
-                                # Now look for installp packages in nested directories
+                                # Now look for efixes and installp packages in nested directories
                                 # Only check directories whose parent tar extracted successfully
-                                for nested_dir in os.listdir(subdir_path):
+                                for nested_dir in sorted(os.listdir(subdir_path)):
                                     nested_dir_path = os.path.join(subdir_path, nested_dir)
                                     if not os.path.isdir(nested_dir_path):
                                         continue
@@ -1311,6 +1325,18 @@ def run_downloader(urls, dst_path, resize_fs=True):
                                     if parent_tar in failed_extractions or parent_tar2 in failed_extractions:
                                         module.debug(f'Skipping {nested_dir_path}: parent tar extraction failed')
                                         continue
+
+                                    # Nested tars can hold efixes too (e.g. aix_vios_advisory2.tar:
+                                    # esagent.tar, nfs4.tar, ... each with *.epkg.Z files). The
+                                    # top-level tar listing does not show them, so add them here
+                                    # for the prerequisite check and installation.
+                                    nested_epkgs = find_epkgs(nested_dir_path)
+                                    for epkg_path in nested_epkgs:
+                                        if epkg_path not in out['download']:
+                                            out['discover'].append(os.path.relpath(epkg_path, tar_dir))
+                                            out['download'].append(epkg_path)
+                                    if nested_epkgs:
+                                        module.debug(f'found {len(nested_epkgs)} epkg.Z file in {nested_dir_path}')
 
                                     # Check if directory contains installp filesets using installp -ld
                                     cmd = ['/usr/sbin/installp', '-ld', nested_dir_path]
