@@ -72,6 +72,76 @@ def _check_protocol(subs, s_lst):
         return True
 
 
+# emgr -dXv3 output of an efix with the requisite type on the prerequisite line
+# (IJ60218s3b from aix_vios_advisory2, trimmed)
+EMGR_PREREQ_TYPE = """LABEL:            IJ60218s3b
+PACKAGING DATE:   Fri Nov 06 10:00:00 CST 2026
+
+PREREQ FILE:
++-----------------------------------------------------------------------------+
+Fileset                        Min Level       Max Level       Type
+-------------------------------------------------------------------------------
+{prereq}
+"""
+
+
+class TestCheckEpkgsPrereqType(unittest.TestCase):
+    """Prerequisite lines with a requisite type (PREREQ, IFREQ) or NONE levels"""
+
+    def setUp(self):
+        self.module = mock.Mock()
+        flrtvc.module = self.module
+        flrtvc.results = {'changed': False, 'msg': '', 'meta': {'messages': []}}
+
+    def _check(self, prereq_line, lpps):
+        self.module.run_command.return_value = (0, EMGR_PREREQ_TYPE.format(prereq=prereq_line), '')
+        lpps = {name: {'str': lvl, 'int': list(map(int, lvl.split('.')))} for name, lvl in lpps.items()}
+        return flrtvc.check_epkgs(['/tmp/IJ60218s3b.261106.epkg.Z'], lpps, {})
+
+    def test_prereq_type_fileset_missing(self):
+        install, reject = self._check('bos.esagent 7.3.4.2 7.3.4.2 PREREQ', {'bos.rte': '7.2.5.210'})
+        self.assertEqual(install, [])
+        self.assertEqual(reject, ['IJ60218s3b.261106.epkg.Z: prerequisite missing: bos.esagent'])
+
+    def test_prereq_type_level_ok(self):
+        install, reject = self._check('bos.esagent 7.3.4.2 7.3.4.2 PREREQ', {'bos.esagent': '7.3.4.2'})
+        self.assertEqual(install, ['/tmp/IJ60218s3b.261106.epkg.Z'])
+        self.assertEqual(reject, [])
+
+    def test_prereq_type_wrong_level(self):
+        install, reject = self._check('bos.esagent 7.3.4.2 7.3.4.2 PREREQ', {'bos.esagent': '7.3.4.1'})
+        self.assertEqual(install, [])
+        self.assertEqual(len(reject), 1)
+        self.assertIn('prerequisite bos.esagent levels do not satisfy', reject[0])
+
+    def test_without_type_still_parsed(self):
+        install, reject = self._check('bos.esagent 7.3.4.2 7.3.4.2', {'bos.rte': '7.2.5.210'})
+        self.assertEqual(install, [])
+        self.assertEqual(reject, ['IJ60218s3b.261106.epkg.Z: prerequisite missing: bos.esagent'])
+
+    def test_ifreq_fileset_missing(self):
+        install, reject = self._check('bos.esagent 7.3.4.2 7.3.4.2 IFREQ', {'bos.rte': '7.2.5.210'})
+        self.assertEqual(install, ['/tmp/IJ60218s3b.261106.epkg.Z'])
+        self.assertEqual(reject, [])
+
+    def test_ifreq_wrong_level(self):
+        install, reject = self._check('bos.esagent 7.3.4.2 7.3.4.2 IFREQ', {'bos.esagent': '7.3.4.1'})
+        self.assertEqual(install, [])
+        self.assertEqual(len(reject), 1)
+
+    def test_none_levels(self):
+        install, reject = self._check('bos.esagent 7.3.4.2 NONE', {'bos.esagent': '7.3.5.0'})
+        self.assertEqual(install, ['/tmp/IJ60218s3b.261106.epkg.Z'])
+        install, reject = self._check('bos.esagent 7.3.4.2 NONE', {'bos.esagent': '7.3.4.1'})
+        self.assertEqual(install, [])
+        self.assertIn('prerequisite bos.esagent levels do not satisfy', reject[0])
+
+    def test_none_none_fileset_missing(self):
+        install, reject = self._check('bos.esagent NONE NONE', {'bos.rte': '7.2.5.210'})
+        self.assertEqual(install, [])
+        self.assertEqual(reject, ['IJ60218s3b.261106.epkg.Z: prerequisite missing: bos.esagent'])
+
+
 class TestRunParser(unittest.TestCase):
     def setUp(self):
         global params, init_results, mock_https, mock_http, mock_ftp
