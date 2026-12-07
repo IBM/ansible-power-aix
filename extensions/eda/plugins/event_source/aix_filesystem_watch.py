@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import paramiko  # pylint: disable=import-error
@@ -321,9 +321,9 @@ class _SSHClient:
         if self._client:
             return
         self._client = paramiko.SSHClient()
-        expanded = os.path.expanduser(self.known_hosts_file)
-        if os.path.exists(expanded):
-            self._client.load_host_keys(expanded)
+        expanded = Path(self.known_hosts_file).expanduser()
+        if expanded.exists():
+            self._client.load_host_keys(str(expanded))
         else:
             logger.warning(
                 "known_hosts file not found at '%s'. "
@@ -466,7 +466,8 @@ async def _poll_host(
                 await queue.put(event)
     # FIX 3: catch ChannelException + SSHException to prevent plugin crash
     except paramiko.ssh_exception.SSHException as e:
-        logger.error(
+        # Expected connection failure: log without a traceback.
+        logger.error(  # noqa: TRY400
             "SSH connection REJECTED for host '%s': %s",
             host, e
         )

@@ -126,7 +126,7 @@ module-lint:
 eda-lint:
 	@echo "Running EDA plugin linting..."
 	@echo "Running ruff..."
-	ruff check --select E,F,W,I,B,C4,UP --ignore UP001,UP010,UP017,E501 $(EDA_MODULE)
+	ruff check --select ALL --ignore D100,D104,INP001,FA100,FA102,UP001,UP010,UP017,I001,PLR0913,PLR0917,E501,CPY001,COM812 $(EDA_MODULE)
 	@echo "Running flake8..."
 	flake8 --ignore=E402,W503 --max-line-length=160 $(EDA_MODULE)
 	@echo "Running pycodestyle..."

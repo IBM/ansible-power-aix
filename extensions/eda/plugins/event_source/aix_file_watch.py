@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import paramiko  # pylint: disable=import-error
@@ -297,9 +297,9 @@ def create_ssh_client(host_info: dict[str, Any]) -> paramiko.SSHClient:
 
     # Load known_hosts for strict host key verification (fixes MITM vulnerability)
     known_hosts = host_info.get("known_hosts_file", "~/.ssh/known_hosts")
-    expanded = os.path.expanduser(known_hosts)
-    if os.path.exists(expanded):
-        client.load_host_keys(expanded)
+    expanded = Path(known_hosts).expanduser()
+    if expanded.exists():
+        client.load_host_keys(str(expanded))
     else:
         logger.warning(
             "known_hosts file not found at '%s'. "
@@ -741,7 +741,8 @@ async def monitor_host(
 
     except (OSError, paramiko.SSHException) as e:
         # Emit error event
-        logger.error("SSH connection REJECTED for host '%s': %s", hostname, e)
+        # Expected connection failure: log without a traceback.
+        logger.error("SSH connection REJECTED for host '%s': %s", hostname, e)  # noqa: TRY400
         error_event = create_error_event(hostname, str(e))
         await event_queue.put(error_event)
 
@@ -802,7 +803,8 @@ async def main(queue: asyncio.Queue, args: dict[str, Any]) -> None:
 
         except (OSError, paramiko.SSHException) as e:
             # Emit error event
-            logger.error("Initial connection FAILED for host '%s': %s", hostname, e)
+            # Expected connection failure: log without a traceback.
+            logger.error("Initial connection FAILED for host '%s': %s", hostname, e)  # noqa: TRY400
             error_event = create_error_event(hostname, f"Initial connection failed: {e!s}")
             await queue.put(error_event)
 

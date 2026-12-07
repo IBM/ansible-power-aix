@@ -475,7 +475,7 @@ async def _monitoring_loop(
             consecutive_errors = 0
             await asyncio.sleep(poll_interval)
 
-        except (OSError, ValueError, RuntimeError) as e:  # noqa: PERF203
+        except (OSError, ValueError, RuntimeError) as e:
             consecutive_errors += 1
             logger.exception(
                 "Error in monitoring loop (attempt %s/%s)",
