@@ -194,6 +194,11 @@ class TestNetstatModule(unittest.TestCase):
         cmd = netstat.build_netstat_command(self.module)
         self.assertEqual(cmd, ['/bin/netstat', '-a', '-m'])
 
+    def test_protocol_stats_and_concise_protocol_stats_invalid(self):
+        self.module.params.update({'protocol_stats': True, 'concise_protocol_stats': True})
+        with self.assertRaises(AnsibleFailJson):
+            netstat.validate_mutual_exclusiveness(self.module)
+
     def test_clear_stats_with_routing_table_invalid(self):
         self.module.params.update({'clear_stats': 'c', 'routing_table': True})
         with self.assertRaises(AnsibleFailJson):
