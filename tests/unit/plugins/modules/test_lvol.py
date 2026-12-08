@@ -60,7 +60,7 @@ class TestCreateLV(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = "Must be a power of 2"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_invalid_strip_size_invalid_unit(self):
         self.module.params['strip_size'] = "64G"
@@ -69,7 +69,7 @@ class TestCreateLV(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = "Valid strip size unit are K and M."
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_invalid_strip_size_above_upper_range(self):
         self.module.params['strip_size'] = "129M"
@@ -78,7 +78,7 @@ class TestCreateLV(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = "Must be between 4K and 128M"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_invalid_strip_size_below_lower_range(self):
         self.module.params['strip_size'] = "3K"
@@ -87,7 +87,7 @@ class TestCreateLV(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = "Must be between 4K and 128M"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_valid_strip_size(self):
         self.module.params['strip_size'] = "64M"
@@ -95,9 +95,9 @@ class TestCreateLV(unittest.TestCase):
         result = copy.deepcopy(lvol.result)
         self.assertTrue(result['changed'])
         pattern = r"Logical volume \w*\d* created."
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
         pattern = "-S 64M"
-        self.assertRegexpMatches(result['cmd'], pattern)
+        self.assertRegex(result['cmd'], pattern)
 
     def test_fail_create_lv(self):
         rc, stdout, stderr = (1, "sample stdout", "sample stderr")
@@ -107,14 +107,14 @@ class TestCreateLV(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = "Failed to create logical volume"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_success_create_lv(self):
         lvol.create_lv(self.module, self.name)
         result = copy.deepcopy(lvol.result)
         self.assertTrue(result['changed'])
         pattern = r"Logical volume \w*\d* created."
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
 
 class TestExtendLV(unittest.TestCase):
@@ -144,7 +144,7 @@ class TestExtendLV(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Minus sign.*is not a supported"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_fail_reducing_size_not_supported(self):
         rc, stdout, stderr = (0, self.lquerylv_output1, "sample stderr")
@@ -155,7 +155,7 @@ class TestExtendLV(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Reducing the size of the logical volume is not supported"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_fail_extend_lv_with_plus_sign(self):
         self.module.run_command.side_effect = [ 
@@ -168,7 +168,7 @@ class TestExtendLV(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Failed to extend logical volume"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_success_extendlv_with_plus_sign(self):
         self.module.run_command.side_effect = [ 
@@ -180,7 +180,7 @@ class TestExtendLV(unittest.TestCase):
         result = copy.deepcopy(lvol.result)
         self.assertTrue(result['changed'])
         pattern = r"has been extended by"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_fail_extend_lv_without_plus_sign(self):
         self.module.run_command.side_effect = [ 
@@ -193,7 +193,7 @@ class TestExtendLV(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Failed to extend logical volume"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_success_extendlv_without_plus_sign(self):
         self.module.run_command.side_effect = [ 
@@ -205,7 +205,7 @@ class TestExtendLV(unittest.TestCase):
         result = copy.deepcopy(lvol.result)
         self.assertTrue(result['changed'])
         pattern = r"has been extended to"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_no_change_extendlv(self):
         rc, stdout, stderr = (0, self.lquerylv_output1, "sample stderr")
@@ -215,7 +215,7 @@ class TestExtendLV(unittest.TestCase):
         result = copy.deepcopy(lvol.result)
         self.assertFalse(result['changed'])
         pattern = r"There is no need to extend the logical volume"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
 
 class TestModifyLV(unittest.TestCase):
@@ -256,7 +256,7 @@ class TestModifyLV(unittest.TestCase):
             result = result.exception.args[0]
             self.assertFalse(result['changed'])
             pattern = "No changes were needed"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
         # with mock.patch(self.get_lv_props_path) as mocked_get_lv_props:
         #     mocked_get_lv_props.return_value = self.lslv_output1
@@ -264,7 +264,7 @@ class TestModifyLV(unittest.TestCase):
         #     result = copy.deepcopy(lvol.result)
         # self.assertFalse(result['changed'])
         # pattern = "No changes were needed"
-        # self.assertRegexpMatches(result['msg'], pattern)
+        # self.assertRegex(result['msg'], pattern)
 
     def test_fail_modify_lv(self):
         rc, stdout, stderr = (1, "sample stdout", "sample stderr")
@@ -274,7 +274,7 @@ class TestModifyLV(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = "Failed to modify logical volume"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_success_modify_lv_fail_modify_copies(self):
         self.module.params['copies'] = 2
@@ -290,16 +290,16 @@ class TestModifyLV(unittest.TestCase):
             self.assertTrue(result['changed'])
             self.assertTrue(result['failed'])
             pattern = r"Logical volume \w*\d* modified."
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
             pattern = "Failed to modify the number of copies"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     def test_success_modify_lv_copies_no_change(self):
         lvol.modify_lv(self.module, self.name, self.lslv_output1)
         result = copy.deepcopy(lvol.result)
         self.assertTrue(result['changed'])
         pattern = r"Logical volume \w*\d* modified."
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     # def test_success_modify_lv_copies_no_change_fail_lv_rename(self):
     #     self.module.params['lv_new_name'] = "newtestlv"
@@ -315,9 +315,9 @@ class TestModifyLV(unittest.TestCase):
     #         self.assertTrue(result['changed'])
     #         self.assertTrue(result['failed'])
     #         pattern = r"Logical volume \w*\d* modified."
-    #         self.assertRegexpMatches(result['msg'], pattern)
+    #         self.assertRegex(result['msg'], pattern)
     #         pattern = "Failed to rename"
-    #         self.assertRegexpMatches(result['msg'], pattern)
+    #         self.assertRegex(result['msg'], pattern)
 
     # def test_success_modify_lv_copies_no_change_lv_renamed(self):
     #     self.module.params['lv_new_name'] = "newtestlv"
@@ -326,9 +326,9 @@ class TestModifyLV(unittest.TestCase):
     #         lvol.modify_lv(self.module, self.name, self.lslv_output1)
     #         result = copy.deepcopy(lvol.result)
     #     pattern = r"Logical volume \w*\d* modified."
-    #     self.assertRegexpMatches(result['msg'], pattern)
+    #     self.assertRegex(result['msg'], pattern)
     #     pattern = "renamed into"
-    #     self.assertRegexpMatches(result['msg'], pattern)
+    #     self.assertRegex(result['msg'], pattern)
 
     def test_success_modify_lv_copies_changed(self):
         self.module.params['copies'] = 2
@@ -338,9 +338,9 @@ class TestModifyLV(unittest.TestCase):
             result = copy.deepcopy(lvol.result)
         self.assertTrue(result['changed'])
         pattern = r"Logical volume \w*\d* modified."
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
         pattern = "number of copies is modified."
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     # def test_success_modify_lv_copies_changed_fail_lv_rename(self):
     #     self.module.params['copies'] = 2
@@ -358,11 +358,11 @@ class TestModifyLV(unittest.TestCase):
     #         self.assertTrue(result['changed'])
     #         self.assertTrue(result['failed'])
     #         pattern = r"Logical volume \w*\d* modified."
-    #         self.assertRegexpMatches(result['msg'], pattern)
+    #         self.assertRegex(result['msg'], pattern)
     #         pattern = "number of copies is modified."
-    #         self.assertRegexpMatches(result['msg'], pattern)
+    #         self.assertRegex(result['msg'], pattern)
     #         pattern = "Failed to rename"
-    #         self.assertRegexpMatches(result['msg'], pattern)
+    #         self.assertRegex(result['msg'], pattern)
 
     # def test_success_modify_lv_copies_changed_lv_renamed(self):
     #     self.module.params['copies'] = 2
@@ -373,11 +373,11 @@ class TestModifyLV(unittest.TestCase):
     #         result = copy.deepcopy(lvol.result)
     #     self.assertTrue(result['changed'])
     #     pattern = r"Logical volume \w*\d* modified."
-    #     self.assertRegexpMatches(result['msg'], pattern)
+    #     self.assertRegex(result['msg'], pattern)
     #     pattern = "number of copies is modified."
-    #     self.assertRegexpMatches(result['msg'], pattern)
+    #     self.assertRegex(result['msg'], pattern)
     #     pattern = "renamed into"
-    #     self.assertRegexpMatches(result['msg'], pattern)
+    #     self.assertRegex(result['msg'], pattern)
 
 
 class TestRemoveLV(unittest.TestCase):
@@ -404,7 +404,7 @@ class TestRemoveLV(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = "Failed to remove the logical volume"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_no_change_remove_lv(self):
         with mock.patch(self.ansible_module_path) as mocked_ansible_module, \
@@ -416,11 +416,11 @@ class TestRemoveLV(unittest.TestCase):
             result = result.exception.args[0]
             self.assertFalse(result['changed'])
             pattern = "there is no need to remove"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     def test_success_remove_lv(self):
         lvol.remove_lv(self.module, self.name)
         result = copy.deepcopy(lvol.result)
         self.assertTrue(result['changed'])
         pattern = r"Logical volume \w*\d* removed"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
