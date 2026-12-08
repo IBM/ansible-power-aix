@@ -109,7 +109,7 @@ options:
       - List of audit event names to add to or remove from the audit class.
       - Required when C(action=add_events) or C(action=remove_events), and allowed only with these two actions.
       - For C(add_events), every event must be defined in /etc/security/audit/events, otherwise the task fails and nothing is changed.
-      - Event names are case-sensitive and can contain only letters, digits and underscore.
+      - Event names are case-sensitive.
       - Duplicate names in the list are ignored.
     type: list
     elements: str
@@ -315,7 +315,6 @@ MAX_CAPTURE_DELAY = 300
 AUDIT_CONFIG_FILE = '/etc/security/audit/config'
 AUDIT_EVENTS_FILE = '/etc/security/audit/events'
 EVENT_ACTIONS = ['add_events', 'remove_events']
-VALID_NAME_PATTERN = r'^[A-Za-z0-9_]+$'
 
 
 def check_audit_config_file(module):
@@ -711,20 +710,12 @@ def validate_event_options(module):
         requested_events - Clean list of event names (no spaces, no duplicates, user order kept)
     '''
     action = module.params['action']
-    audit_class = module.params['audit_class']
 
     # panic and fullpath belong to 'audit on' only
     if module.params['panic'] or module.params['fullpath']:
         module.fail_json(msg="'panic' and 'fullpath' options are not allowed with action: '{0}'.".format(action))
 
-    # Class name must be a simple name, for example: general, security_watch
-    if not re.match(VALID_NAME_PATTERN, audit_class):
-        module.fail_json(
-            msg="Invalid audit class name: '{0}'. Use only letters, digits and underscore.".format(audit_class)
-        )
-
     requested_events = []
-    invalid_event_names = []
 
     for event_name in module.params['audit_events']:
         event_name = event_name.strip()
@@ -733,18 +724,9 @@ def validate_event_options(module):
         if not event_name:
             continue
 
-        if not re.match(VALID_NAME_PATTERN, event_name):
-            invalid_event_names.append(event_name)
-        elif event_name not in requested_events:
+        if event_name not in requested_events:
             # Add only once, so duplicates are ignored
             requested_events.append(event_name)
-
-    if invalid_event_names:
-        module.fail_json(
-            msg="Invalid audit event names: {0}. Use only letters, digits and underscore.".format(
-                ', '.join(invalid_event_names)
-            )
-        )
 
     if not requested_events:
         module.fail_json(msg="Parameter 'audit_events' must contain at least one event name.")
