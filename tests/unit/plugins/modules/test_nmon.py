@@ -98,7 +98,7 @@ class TestNMON(unittest.TestCase):
 
         # This string will be present in the result's msg
         pattern = r"Need to provide one of the following"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
 
     def test_fail_run_nmon_invalid_timestamp(self):
@@ -114,7 +114,7 @@ class TestNMON(unittest.TestCase):
 
             # This string will be present in the result's msg
             pattern = r"Value of timestamp_size should be between 4-16"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
 
     def test_fail_run_nmon_invalid_dir(self):
@@ -131,7 +131,7 @@ class TestNMON(unittest.TestCase):
 
             # This string will be present in the result's msg
             pattern = r"The provided directory does not exist"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
 
     def test_fail_run_nmon(self):
@@ -148,4 +148,4 @@ class TestNMON(unittest.TestCase):
 
             # This string will be present in the result's msg
             pattern = r"command failed"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
