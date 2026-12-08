@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 # Copyright: (c) 2020- IBM, Inc
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
@@ -9,13 +7,16 @@ from __future__ import annotations
 
 # pylint: disable=duplicate-code
 
+from __future__ import annotations
+
 import asyncio
+import logging
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import paramiko  # pylint: disable=import-error
-import os
-import logging
+
 logger = logging.getLogger("ibm.power_aix.aix_filesystem_watch")
 
 DOCUMENTATION = r"""
@@ -295,6 +296,7 @@ def _parse_df_output(output: str, filter_filesystems: list[str] | None = None) -
     return filesystems
 
 
+# pylint: disable=too-many-instance-attributes
 class _SSHClient:
     def __init__(
         self,
@@ -319,9 +321,9 @@ class _SSHClient:
         if self._client:
             return
         self._client = paramiko.SSHClient()
-        expanded = os.path.expanduser(self.known_hosts_file)
-        if os.path.exists(expanded):
-            self._client.load_host_keys(expanded)
+        expanded = Path(self.known_hosts_file).expanduser()
+        if expanded.exists():
+            self._client.load_host_keys(str(expanded))
         else:
             logger.warning(
                 "known_hosts file not found at '%s'. "
@@ -464,7 +466,8 @@ async def _poll_host(
                 await queue.put(event)
     # FIX 3: catch ChannelException + SSHException to prevent plugin crash
     except paramiko.ssh_exception.SSHException as e:
-        logger.error(
+        # Expected connection failure: log without a traceback.
+        logger.error(  # noqa: TRY400
             "SSH connection REJECTED for host '%s': %s",
             host, e
         )

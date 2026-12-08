@@ -70,7 +70,7 @@ class TestLvFacts(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = "Could not get the encryption status"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     # Test for failure to get lv facts when no device was provided - FAIL
     def test_fail_no_device_get_lv_facts(self):
@@ -91,7 +91,7 @@ class TestLvFacts(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = "lv or vg does not exist"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
 class TestVgFacts(unittest.TestCase):
     def setUp(self):
@@ -127,7 +127,7 @@ class TestVgFacts(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = "Could not get the encryption status"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
     
     # Test for failure when the provided device is not present
     def test_fail_device_not_present_get_vg_facts(self):
@@ -141,7 +141,7 @@ class TestVgFacts(unittest.TestCase):
             result = result.exception.args[0]
             self.assertTrue(result['failed'])
             pattern = "vg does not exist"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     # get the test case when vg name is not defined. Need to make changes in module, separate checks for both cases.
 
@@ -179,7 +179,7 @@ class TestPvFacts(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = "Could not get the encryption status"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     # Test for failure when no device was provided
     def test_fail_no_device_get_pv_facts(self):
@@ -188,7 +188,7 @@ class TestPvFacts(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = "You need to specify a PV"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     # Test for failure when the provided device is not present
     def test_fail_device_not_present_get_pv_facts(self):
@@ -202,7 +202,7 @@ class TestPvFacts(unittest.TestCase):
             result = result.exception.args[0]
             self.assertTrue(result['failed'])
             pattern = "PV does not exist"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
 
 class TestMetaFacts(unittest.TestCase):
@@ -239,7 +239,7 @@ class TestMetaFacts(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = "command failed"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     # Test for failure when no device was provided - FAIL - Changed
     def test_fail_no_device_disp_meta(self):
@@ -261,7 +261,7 @@ class TestMetaFacts(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = "not a valid lv, vg or pv"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
 
 class TestConvFacts(unittest.TestCase):
@@ -289,4 +289,4 @@ class TestConvFacts(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"The following command failed"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
