@@ -54,9 +54,9 @@ class TestCreateUser(unittest.TestCase):
         self.module.params["attributes"] = {"home": "/test/home/test123", "data": "1272"}
         msg = user.create_user(self.module)
         pattern = 'Username is created SUCCESSFULLY: %s' % self.module.params["name"]
-        self.assertRegexpMatches(msg, pattern)
+        self.assertRegex(msg, pattern)
         pattern = "\nPassword is set successfully for the user: %s" % self.module.params['name']
-        self.assertRegexpMatches(msg, pattern)
+        self.assertRegex(msg, pattern)
 
     def test_fail_create_user(self):
         rc, stdout, stderr = 1, "sample stdout", "sample stderr"
@@ -78,7 +78,7 @@ class TestCreateUser(unittest.TestCase):
 
     #     msg, changed = user.modify_user(self.module)
     #     pattern = '\nAll provided attributes for the user: %s are set SUCCESSFULLY' % self.module.params["name"]
-    #     self.assertRegexpMatches(pattern, msg)
+    #     self.assertRegex(pattern, msg)
 
     # def test_success_user_modify_with_password_with_attribute(self):
     #     self.module.params["attributes"] = {"home": "/test/home/test123", "data": "1272"}
@@ -92,9 +92,9 @@ class TestCreateUser(unittest.TestCase):
 
     #     msg, changed = user.modify_user(self.module)
     #     pattern = '\nAll provided attributes for the user: %s are set SUCCESSFULLY' % self.module.params['name']
-    #     self.assertRegexpMatches(msg, pattern)
+    #     self.assertRegex(msg, pattern)
     #     pattern = "\nPassword is set successfully for the user: %s" % self.module.params['name']
-    #     self.assertRegexpMatches(msg, pattern)
+    #     self.assertRegex(msg, pattern)
 
     def test_success_user_modify_with_password_without_attribute(self):
         rc, stdout, stderr = 0, "sample stdout", "sample stderr"
@@ -108,7 +108,7 @@ class TestCreateUser(unittest.TestCase):
 
         msg, changed = user.modify_user(self.module)
         pattern = "\nPassword is set successfully for the user: %s" % self.module.params['name']
-        self.assertRegexpMatches(msg, pattern)
+        self.assertRegex(msg, pattern)
 
     def test_fail_user_modify(self):
         rc, stdout, stderr = 1, "sample stdout", "sample stderr"

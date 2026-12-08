@@ -60,7 +60,7 @@ class TestListpagingspace(unittest.TestCase):
 
         pattern = r'Successfully retrieved information about paging spaces'
 
-        self.assertRegexpMatches(msg, pattern)
+        self.assertRegex(msg, pattern)
 
     def test_list_fail_no_ps_provided(self):
         # Fail when none are provided from these: list_all, include_summary, ps_type, ps_name
@@ -76,7 +76,7 @@ class TestListpagingspace(unittest.TestCase):
         self.assertTrue(result['failed'])
 
         pattern = r"You need to provide one of the following"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
 
     def test_list_fail(self):
@@ -140,7 +140,7 @@ class TestCreatepagingspace(unittest.TestCase):
         self.assertTrue(result['failed'])
 
         pattern = r"you need to specify both 'logical_partitions' and 'volume_group'"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
 
     def test_no_change_already_exists(self):
@@ -153,7 +153,7 @@ class TestCreatepagingspace(unittest.TestCase):
             msg = pagingspace.create_paging_space(self.module)
 
         pattern = r"The provided paging space already exists"
-        self.assertRegexpMatches(msg, pattern)
+        self.assertRegex(msg, pattern)
 
 
     def test_fail_create_pagingspace(self):
@@ -167,7 +167,7 @@ class TestCreatepagingspace(unittest.TestCase):
         result = result.exception.args[0]
 
         pattern = r"Couldn't create paging space"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
 
 class TestModifypagingspace(unittest.TestCase):
@@ -212,7 +212,7 @@ class TestModifypagingspace(unittest.TestCase):
             msg = pagingspace.modify_paging_space(self.module)
 
             testMsg = 'All the provided attributes are already set, no need to modify'
-            self.assertEquals(msg, testMsg)
+            self.assertEqual(msg, testMsg)
 
 
     def test_fail_modify_paging_space_no_ps(self):
@@ -225,7 +225,7 @@ class TestModifypagingspace(unittest.TestCase):
             result = result.exception.args[0]
             self.assertTrue(result['failed'])
             pattern = r'The provided paging space does not exit!'
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
 
     def test_fail_modify_paging_space_no_next_swapon(self):
@@ -241,7 +241,7 @@ class TestModifypagingspace(unittest.TestCase):
             result = result.exception.args[0]
             self.assertTrue(result['failed'])
             pattern = r"you also need to set 'use_on_next_swapon' to true"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
 
     def test_fail_modify_pagingspace(self):
@@ -258,7 +258,7 @@ class TestModifypagingspace(unittest.TestCase):
             result = result.exception.args[0]
             self.assertTrue(result['failed'])
             pattern = r"Failed to modify the paging space"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
 
 class TestRemovepagingspace(unittest.TestCase):
@@ -298,7 +298,7 @@ class TestRemovepagingspace(unittest.TestCase):
             self.assertTrue(result['failed'])
 
             pattern = r"The paging space does not exist"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
 
     def test_fail_remove_pagingspace(self):
@@ -313,7 +313,7 @@ class TestRemovepagingspace(unittest.TestCase):
             result = result.exception.args[0]
 
             pattern = r"Failed to remove the paging space"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
 
 class TestActivatepagingspace(unittest.TestCase):
@@ -374,7 +374,7 @@ class TestActivatepagingspace(unittest.TestCase):
         self.assertTrue(result['failed'])
 
         pattern = r"No paging spaces are present"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
 
     def test_fail_no_ps_provided(self):
@@ -390,7 +390,7 @@ class TestActivatepagingspace(unittest.TestCase):
         self.assertTrue(result['failed'])
         pattern = r"set either 'activate_all_ps' as true, or provide the paging space names"
 
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
 
     def test_fail_activate_nonexistent_ps(self):
@@ -403,7 +403,7 @@ class TestActivatepagingspace(unittest.TestCase):
             msg = pagingspace.activate_paging_space(self.module)
 
         pattern = r"The provided paging space does not exist."
-        self.assertRegexpMatches(msg, pattern)
+        self.assertRegex(msg, pattern)
 
 
     def test_fail_activate(self):
@@ -421,7 +421,7 @@ class TestActivatepagingspace(unittest.TestCase):
 
             self.assertTrue(result['failed'])
             pattern = r"Failed to activate paging space"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
 
 class TestDeactivatepagingspace(unittest.TestCase):
@@ -481,7 +481,7 @@ class TestDeactivatepagingspace(unittest.TestCase):
 
         pattern = r"No need to deactivate as the provided paging space"
 
-        self.assertRegexpMatches(msg, pattern)
+        self.assertRegex(msg, pattern)
 
 
     def test_fail_deactivate_no_ps(self):
@@ -495,7 +495,7 @@ class TestDeactivatepagingspace(unittest.TestCase):
 
         self.assertTrue(result['failed'])
         pattern = r"need to provide the paging spaces to be deactivated."
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
 
     def test_fail_deactivate_nonexistent_ps(self):
@@ -511,7 +511,7 @@ class TestDeactivatepagingspace(unittest.TestCase):
             self.assertTrue(result['failed'])
             pattern = r"The provided paging space does not exist."
 
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
 
     def test_fail_deactivate(self):
@@ -528,4 +528,4 @@ class TestDeactivatepagingspace(unittest.TestCase):
 
             self.assertTrue(result['failed'])
             pattern = r"Failed to deactivate paging spaces"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
