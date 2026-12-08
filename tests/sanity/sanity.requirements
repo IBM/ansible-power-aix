@@ -4,7 +4,7 @@ six
 voluptuous
 yamllint
 flake8
-ruff
+ruff==0.17.6
 ansible-lint
 rich
 shellcheck-py

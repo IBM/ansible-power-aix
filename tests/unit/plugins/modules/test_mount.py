@@ -70,7 +70,7 @@ class TestIsMountGroupMounted(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Failed to fetch filesystem name in mount group"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_no_fs_in_mount_group(self):
         (rc, stdout, stderr) = (0, "", "sample stderr")
@@ -80,7 +80,7 @@ class TestIsMountGroupMounted(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"There are no filesytems in.*mount group"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_fail_fetch_mounted_fs(self):
         self.module.run_command.side_effect = [
@@ -92,7 +92,7 @@ class TestIsMountGroupMounted(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Failed to get the filesystem name"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_all_fs_in_mount_group_are_mounted(self):
         expected_mnt_grp_mounted = {
@@ -187,7 +187,7 @@ class TestIsFSPathMounted(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Unexpected module FAILURE: one of the following is missing"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_true_fs_mounted(self):
         self.module.params["mount_dir"] = "/tmp/testfs"
@@ -252,14 +252,14 @@ class TestFSList(unittest.TestCase):
         result = result.exception.args[0]
         self.assertTrue(result['failed'])
         pattern = r"Failed to list mounted filesystems"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_success_list_mounted_fs(self):
         mount.fs_list(self.module)
         result = copy.deepcopy(mount.result)
         self.assertFalse(result['changed'])
         pattern = r"Mounted filesystems listed in stdout"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
 
 class TestMount(unittest.TestCase):
@@ -297,7 +297,7 @@ class TestMount(unittest.TestCase):
             result = result.exception.args[0]
             self.assertTrue(result['failed'])
             pattern = r"Mount failed - '/tmp/servnfs'"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     def test_all_fs_in_mount_group_already_mounted(self):
         self.module.params['fs_type'] = "local"
@@ -312,9 +312,9 @@ class TestMount(unittest.TestCase):
             result = copy.deepcopy(mount.result)
             self.assertFalse(result['changed'])
             pattern = r"'/tmp/testfs' already mounted"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
             pattern = r"'/tmp/servnfs' already mounted"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     def test_some_fs_already_mounted_some_successfully_mounted(self):
         self.module.params['fs_type'] = "local"
@@ -328,9 +328,9 @@ class TestMount(unittest.TestCase):
             result = copy.deepcopy(mount.result)
             self.assertTrue(result['changed'])
             pattern = r"'/tmp/testfs' already mounted"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
             pattern = r"Mount successful - '/tmp/servnfs'"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     def test_success_mount_by_mount_group(self):
         self.module.params['fs_type'] = "local"
@@ -343,9 +343,9 @@ class TestMount(unittest.TestCase):
             result = copy.deepcopy(mount.result)
             self.assertTrue(result['changed'])
             pattern = r"Mount successful - '/tmp/testfs'"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
             pattern = r"Mount successful - '/tmp/servnfs'"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     def test_mount_dir_and_mount_over_dir_given_already_mounted(self):
         self.module.params['mount_dir'] = "/tmp/servnfs"
@@ -356,7 +356,7 @@ class TestMount(unittest.TestCase):
             result = copy.deepcopy(mount.result)
             self.assertFalse(result['changed'])
             pattern = r"'/tmp/clientnfs' already mounted"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     def test_mount_over_dir_already_mounted(self):
         self.module.params['mount_over_dir'] = "/tmp/testfs"
@@ -366,7 +366,7 @@ class TestMount(unittest.TestCase):
             result = copy.deepcopy(mount.result)
             self.assertFalse(result['changed'])
             pattern = r"'/tmp/testfs' already mounted"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     def test_mount_dir_already_mounted(self):
         self.module.params['mount_dir'] = "/tmp/testfs"
@@ -376,7 +376,7 @@ class TestMount(unittest.TestCase):
             result = copy.deepcopy(mount.result)
             self.assertFalse(result['changed'])
             pattern = r"'/tmp/testfs' already mounted"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     def test_fail_mount_fs(self):
         self.module.params['mount_dir'] = "/tmp/testfs"
@@ -389,7 +389,7 @@ class TestMount(unittest.TestCase):
             result = result.exception.args[0]
             self.assertTrue(result['failed'])
             pattern = r"Mount failed"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
     
     def test_success_mount_fs(self):
         self.module.params['mount_dir'] = "/tmp/testfs"
@@ -399,7 +399,7 @@ class TestMount(unittest.TestCase):
             result = copy.deepcopy(mount.result)
             self.assertTrue(result['changed'])
             pattern = r"Mount successful"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
     
 
 class TestUmount(unittest.TestCase):
@@ -423,7 +423,7 @@ class TestUmount(unittest.TestCase):
         result = copy.deepcopy(mount.result)
         self.assertFalse(result['changed'])
         pattern = r"There are no remote filesystems to unmount"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_no_change_unmount_remote_fs_by_node(self):
         self.module.params['node'] = "remote_node"
@@ -434,7 +434,7 @@ class TestUmount(unittest.TestCase):
         result = copy.deepcopy(mount.result)
         self.assertFalse(result['changed'])
         pattern = r"There are no remote filesystems to unmount"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_no_change_unmount_by_mount_group(self):
         self.module.params['fs_type'] = "local"
@@ -445,7 +445,7 @@ class TestUmount(unittest.TestCase):
         result = copy.deepcopy(mount.result)
         self.assertFalse(result['changed'])
         pattern = r"There are no remote filesystems to unmount"
-        self.assertRegexpMatches(result['msg'], pattern)
+        self.assertRegex(result['msg'], pattern)
 
     def test_no_change_mount_over_dir(self):
         self.module.params['mount_over_dir'] = "/tmp/nfs_client"
@@ -455,7 +455,7 @@ class TestUmount(unittest.TestCase):
             result = copy.deepcopy(mount.result)
             self.assertFalse(result['changed'])
             pattern = r"is not mounted"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     def test_no_change_mount_dir_and_mount_over_dir(self):
         self.module.params['mount_over_dir'] = "/tmp/nfs_client"
@@ -465,7 +465,7 @@ class TestUmount(unittest.TestCase):
             result = copy.deepcopy(mount.result)
             self.assertFalse(result['changed'])
             pattern = r"'/tmp/nfs_client' is not mounted"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
 
     def test_fail_umount(self):
         self.module.params['mount_over_dir'] = "/tmp/testfs"
@@ -477,7 +477,7 @@ class TestUmount(unittest.TestCase):
             result = result.exception.args[0]
             self.assertTrue(result['failed'])
             pattern = r"Unmount failed"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
         
     def test_success_umount(self):
         self.module.params['mount_over_dir'] = "/tmp/testfs"
@@ -487,4 +487,4 @@ class TestUmount(unittest.TestCase):
             result = copy.deepcopy(mount.result)
             self.assertTrue(result['changed'])
             pattern = r"Unmount successful"
-            self.assertRegexpMatches(result['msg'], pattern)
+            self.assertRegex(result['msg'], pattern)
