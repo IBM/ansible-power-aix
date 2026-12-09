@@ -678,15 +678,25 @@ def check_epkgs(epkg_list, lpps, efixes):
 
             # match and convert prerequisite levels
             # line like: "bos.net.tcp.server 7.1.3.0 7.1.3.49"
-            match = re.match(r'^(\S+)\s+([\d+\.]+)\s+([\d+\.]+)\s*?$', line)
+            # or with the requisite type: "bos.esagent 7.3.4.2 7.3.4.2 PREREQ"
+            # Per the epkg documentation, a level can be NONE (no minimum or
+            # no maximum) and the type is PREREQ (default, fileset must be
+            # installed within the levels) or IFREQ (levels only checked when
+            # the fileset is installed).
+            match = re.match(r'^(\S+)\s+([\d+\.]+|NONE)\s+([\d+\.]+|NONE)(?:\s+(PREREQ|IFREQ))?\s*?$', line)
             if match is None:
                 continue
-            (prereq, minlvl, maxlvl) = match.groups()
+            (prereq, minlvl, maxlvl, reqtype) = match.groups()
+            reqtype = reqtype or 'PREREQ'
             epkg['prereq'][prereq] = {}
             epkg['prereq'][prereq]['minlvl'] = minlvl
             epkg['prereq'][prereq]['maxlvl'] = maxlvl
+            epkg['prereq'][prereq]['type'] = reqtype
 
             # parsing done
+            if reqtype == 'IFREQ' and prereq not in lpps:
+                continue  # only a requisite when the fileset is installed
+
             # check filseset prerequisite is present
             if prereq not in lpps:
                 log_epkg_path = os.path.basename(epkg['path'])
@@ -694,10 +704,10 @@ def check_epkgs(epkg_list, lpps, efixes):
                 module.log(f'{log_epkg_path}: prerequisite missing: {prereq}')
                 break  # stop parsing
 
-            # check filseset prerequisite is present
-            minlvl_i = list(map(int, epkg['prereq'][prereq]['minlvl'].split('.')))
-            maxlvl_i = list(map(int, epkg['prereq'][prereq]['maxlvl'].split('.')))
-            if lpps[prereq]['int'] < minlvl_i or lpps[prereq]['int'] > maxlvl_i:
+            # check filseset prerequisite levels, NONE means no limit
+            too_low = minlvl != 'NONE' and lpps[prereq]['int'] < list(map(int, minlvl.split('.')))
+            too_high = maxlvl != 'NONE' and lpps[prereq]['int'] > list(map(int, maxlvl.split('.')))
+            if too_low or too_high:
                 msg_path = os.path.basename(epkg['path'])
                 msg_minlvl = epkg['prereq'][prereq]['minlvl']
                 msg_str = lpps[prereq]['str']
