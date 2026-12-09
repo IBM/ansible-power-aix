@@ -349,7 +349,7 @@
         directives:
           StrictHostKeyChecking: 'yes'
         backup: false
-    - name: List the global part and all the blocks
+    - name: List the global part and all the blocks, with the Match blocks
       ibm.power_aix.ssh_config:
         action: list
         path: "{{ ssh_config_path }}"
