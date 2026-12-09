@@ -72,13 +72,16 @@ options:
   save_report:
     description:
     - Specifies to save the FLRTVC report in file 'I(path)/flrtvc_<nim_client_name>.txt'.
+    - This is the compact report, or the full report when I(verbose=true).
     type: bool
     default: no
   verbose:
     description:
-    - Generate full FLRTVC reporting (verbose mode).
-    - It runs the FLRTVC script a second time to save the full report into file. So this option
-      impacts the execution performance.
+    - Generate full FLRTVC reporting (verbose mode) in the saved report.
+    - Only used together with I(save_report=true); without it this option has no effect.
+    - It runs the FLRTVC script a second time with the C(-v) flag to save the full report into the
+      file. So this option impacts the execution performance.
+    - The report returned in the results is always the compact one.
     type: bool
     default: no
   force:
