@@ -5,12 +5,14 @@
 from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
+import io
+import os
+import shutil
+import tarfile
+import tempfile
 import unittest
 from unittest import mock
 import re
-import os
-import shutil
-import tempfile
 
 from ansible_collections.ibm.power_aix.plugins.modules import flrtvc
 
@@ -293,3 +295,77 @@ class TestRunFlrtvcForceScope(unittest.TestCase):
 
     def test_no_force_never_removes(self):
         self.assertFalse(self._run(False, 'all').called)
+
+
+def _tar_bytes(files):
+    """Build an uncompressed tar archive in memory from a {name: bytes} dict"""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode='w') as tar:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+class TestRunDownloaderNestedTar(unittest.TestCase):
+    """Efixes inside nested tars (e.g. aix_vios_advisory2.tar) must be found"""
+
+    def setUp(self):
+        self.work = tempfile.mkdtemp()
+
+        def run_command(cmd, use_unsafe_shell=False):
+            if cmd[0] == '/usr/bin/oslevel':
+                return 0, '7200-05-10-2520\n', ''
+            return 1, '', ''  # installp -ld: no installp filesets
+
+        self.module = mock.Mock()
+        self.module.run_command.side_effect = run_command
+        flrtvc.module = self.module
+        flrtvc.results = {'changed': False, 'msg': '', 'meta': {'messages': []}}
+
+    def tearDown(self):
+        shutil.rmtree(self.work)
+
+    def _run(self, urls):
+        # download() keeps files that already exist, so no network access is done
+        with mock.patch.object(flrtvc, 'parse_lpps_info', return_value={}), \
+                mock.patch.object(flrtvc, 'parse_emgr', return_value={}), \
+                mock.patch.object(flrtvc, 'check_epkgs', side_effect=lambda epkgs, lpps, efixes, blockers=None: (list(epkgs), [])):
+            flrtvc.run_downloader(urls, self.work, resize_fs=False)
+        return flrtvc.results['meta']
+
+    def test_nested_tar_epkgs(self):
+        nested = {
+            'advisory/Advisory.asc': b'advisory',
+            'advisory/esagent.tar': _tar_bytes({'esagent/IJ00001s3a.261106.epkg.Z': b'efix',
+                                                'esagent/IJ00001s3a.261106.epkg.Z.sig': b'sig'}),
+            'advisory/nfs4.tar': _tar_bytes({'nfs4/IJ00002s3a.261106.epkg.Z': b'efix'}),
+        }
+        with open(os.path.join(self.work, 'advisory.tar'), 'wb') as f:
+            f.write(_tar_bytes(nested))
+        with open(os.path.join(self.work, 'lib_fix1.tar'), 'wb') as f:
+            f.write(_tar_bytes({'lib_fix1/IJ00003m1a.261028.epkg.Z': b'efix'}))
+
+        meta = self._run(['https://aix.software.ibm.com/aix/efixes/security/advisory.tar',
+                          'https://aix.software.ibm.com/aix/efixes/security/lib_fix1.tar'])
+
+        tar_dir = os.path.join(self.work, 'tardir')
+        self.assertEqual(sorted(meta['discover']), ['advisory/esagent/IJ00001s3a.261106.epkg.Z',
+                                                    'advisory/nfs4/IJ00002s3a.261106.epkg.Z',
+                                                    'lib_fix1/IJ00003m1a.261028.epkg.Z'])
+        self.assertEqual(sorted(meta['download']), [
+            os.path.join(tar_dir, 'advisory', 'esagent', 'IJ00001s3a.261106.epkg.Z'),
+            os.path.join(tar_dir, 'advisory', 'nfs4', 'IJ00002s3a.261106.epkg.Z'),
+            os.path.join(tar_dir, 'lib_fix1', 'IJ00003m1a.261028.epkg.Z')])
+        self.assertEqual(meta['installp'], [])
+
+    def test_epkg_listed_once(self):
+        # an efix that the top-level tar already lists must not be added twice
+        with open(os.path.join(self.work, 'deep_fix1.tar'), 'wb') as f:
+            f.write(_tar_bytes({'deep_fix1/sub/IJ00004m1a.261028.epkg.Z': b'efix'}))
+
+        meta = self._run(['https://aix.software.ibm.com/aix/efixes/security/deep_fix1.tar'])
+
+        self.assertEqual(meta['discover'], ['deep_fix1/sub/IJ00004m1a.261028.epkg.Z'])
+        self.assertEqual(len(meta['download']), 1)
