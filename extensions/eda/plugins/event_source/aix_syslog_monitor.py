@@ -23,12 +23,14 @@ from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 import asyncio
+import logging
 import re
 from datetime import datetime, timezone
-import paramiko
-from typing import Any
-import logging
 from pathlib import Path
+from typing import Any
+
+import paramiko  # pylint: disable=import-error
+
 _logger = logging.getLogger("ibm.power_aix.aix_syslog_monitor")
 
 
@@ -620,8 +622,7 @@ def read_new_lines(
         _logger.warning("Could not read new lines from '%s'.", log_path, exc_info=True)
         return "", last_offset
 
-    else:
-        return new_text, new_offset
+    return new_text, new_offset
 
 
 # =============================================================================
