@@ -17,10 +17,10 @@
         hosts:
           - host: xx.xx.xx.xx
             username: root
-            key_path: /Users/vivekpandey/.ssh/id_ed25519_lab
-            known_hosts_file: /Users/vivekpandey/.ssh/known_hosts
+            key_path: /key_path
+            known_hosts_file: /known_host_path
         interval: 30
-        log_path: /var/adm/syslog/syslog.log
+        log_path: /syslog_path
         # emit_initial: false means the plugin sets the watermark silently
         # on startup and only fires events for NEW lines written after start.
         # Change to true to replay all existing syslog entries on startup.
@@ -104,6 +104,7 @@
         group_by_attributes:
           - aix_syslog.host
           - aix_syslog.program
+          - aix_syslog.message
       actions:
         - print_event:
             pretty: true

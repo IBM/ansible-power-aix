@@ -285,12 +285,12 @@ _SYSLOG_SEVERITY_MAP: dict[str, str] = {
 #   7 = pid (optional — may be None)
 #   8 = message text
 _SYSLOG_LINE_RE = re.compile(
-    r'^(\w{3})\s+(\d{1,2})\s+'          # month + day
-    r'(\d{2}:\d{2}:\d{2})\s+'           # HH:MM:SS
-    r'(\S+)\s+'                          # hostname
-    r'([^:]*:[^\s]*)\s+'                 # facility:severity field
-    r'(\S+?)(?:\[(\d+)\])?:\s+'         # program[pid]: (pid optional)
-    r'(.*)'                              # message (rest of line)
+    r"^(\w{3})\s+(\d{1,2})\s+"          # month + day
+    r"(\d{2}:\d{2}:\d{2})\s+"           # HH:MM:SS
+    r"(\S+)\s+"                          # hostname
+    r"([^:]*:[^\s]*)\s+"                 # facility:severity field
+    r"(\S+?)(?:\[(\d+)\])?:\s+"         # program[pid]: (pid optional)
+    r"(.*)"                              # message (rest of line)
 )
 
 
@@ -375,7 +375,7 @@ def parse_syslog_line(line: str, source_host: str) -> dict[str, Any] | None:
         "severity": eda_severity,
         "raw_severity": raw_severity,
         "program": program,
-        "pid": pid if pid else "",
+        "pid": pid or "",
         "message": message,
         "raw_line": line,
         "event_timestamp": get_current_timestamp(),
@@ -407,10 +407,7 @@ def _should_emit(entry: dict[str, Any], args: dict[str, Any]) -> bool:
 
     # 3. min_severity — entry rank must be >= configured minimum rank
     min_sev = args.get("min_severity")
-    if min_sev and SEVERITY_RANK.get(severity, 0) < SEVERITY_RANK.get(min_sev, 0):
-        return False
-
-    return True
+    return not min_sev or SEVERITY_RANK.get(severity, 0) >= SEVERITY_RANK.get(min_sev, 0)
 
 
 # =============================================================================
@@ -459,8 +456,9 @@ def create_ssh_client(host_info: dict[str, Any]) -> paramiko.SSHClient:
             "known_hosts file not found at '%s'. "
             "All connections will be rejected. "
             "Run: ssh-keyscan %s >> %s",
-            expanded, host_info["host"], expanded, )
-    client.set_missing_host_key_policy(paramiko.RejectPolicy())  # noqa: S507
+            expanded, host_info["host"], expanded,
+        )
+    client.set_missing_host_key_policy(paramiko.RejectPolicy())
 
     private_key = load_ssh_key(host_info.get("key_path"))
 
@@ -514,7 +512,7 @@ def check_syslog_configured(
     raises a RuntimeError so the plugin stops trying to monitor this host.
     """
     # ── Check 1: Does the log file exist? ────────────────────────────────────
-    _, stdout, _ = ssh_client.exec_command(f"ls {log_path} 2>&1")
+    stdout = ssh_client.exec_command(f"ls {log_path} 2>&1")[1]
     ls_output = stdout.read().decode(errors="ignore").strip()
 
     if "not found" in ls_output or "No such" in ls_output or ls_output == "":
@@ -533,7 +531,7 @@ def check_syslog_configured(
     # ── Check 2: Is syslogd configured to write to this file? ────────────────
     # Search /etc/syslog.conf for any non-commented line that mentions log_path
     grep_cmd = f"grep -v '^#' /etc/syslog.conf | grep '{log_path}'"
-    _, stdout, _ = ssh_client.exec_command(grep_cmd)
+    stdout = ssh_client.exec_command(grep_cmd)[1]
     conf_output = stdout.read().decode(errors="ignore").strip()
 
     if not conf_output:
@@ -551,7 +549,7 @@ def check_syslog_configured(
         )
 
     # ── Check 3: Is syslogd itself running? ──────────────────────────────────
-    _, stdout, _ = ssh_client.exec_command("lssrc -s syslogd")
+    stdout = ssh_client.exec_command("lssrc -s syslogd")[1]
     lssrc_output = stdout.read().decode(errors="ignore")
 
     if "active" not in lssrc_output:
@@ -577,12 +575,12 @@ def get_file_size(ssh_client: paramiko.SSHClient, log_path: str) -> int:
       2. Detect log rotation — if current size < last_offset the file shrank.
     """
     try:
-        _, stdout, _ = ssh_client.exec_command(f"wc -c < {log_path}")
+        stdout = ssh_client.exec_command(f"wc -c < {log_path}")[1]
         result = stdout.read().decode(errors="ignore").strip()
         if result.isdigit():
             return int(result)
     except Exception:
-        pass
+        _logger.warning("Could not get size of '%s'; using 0.", log_path, exc_info=True)
     return 0
 
 
@@ -611,16 +609,19 @@ def read_new_lines(
 
     try:
         cmd = f"tail -c +{start_byte} {log_path}"
-        _, stdout, _ = ssh_client.exec_command(cmd)
+        stdout = ssh_client.exec_command(cmd)[1]
         new_text = stdout.read().decode(errors="ignore")
 
         # New offset = old offset + number of bytes we just read
         new_offset = last_offset + len(new_text.encode())
-        return new_text, new_offset
 
     except Exception:
         # Return empty text and keep the old offset unchanged
+        _logger.warning("Could not read new lines from '%s'.", log_path, exc_info=True)
         return "", last_offset
+
+    else:
+        return new_text, new_offset
 
 
 # =============================================================================
@@ -632,6 +633,7 @@ async def initial_scan(
     args: dict[str, Any],
     syslog_states: dict[str, Any],
     event_queue: asyncio.Queue,
+    *,
     emit_initial: bool,
 ) -> None:
     """Run once per host at startup to set the offset watermark.
@@ -692,7 +694,7 @@ async def initial_scan(
 
     except (OSError, paramiko.SSHException) as e:
         # SSH failed — tell EDA so a rule can alert on it
-        _logger.exception("SSH connection failed for host '%s': %s", hostname, e)
+        _logger.exception("SSH connection failed for host '%s'", hostname)
         await event_queue.put(create_error_event(hostname, f"Initial connection failed: {e!s}"))
         # Start from 0 so the first successful poll reads the whole file
         syslog_states[hostname] = {"last_offset": 0}
@@ -751,7 +753,7 @@ async def monitor_host(
 
     except (OSError, paramiko.SSHException) as e:
         # SSH failed mid-monitoring — tell EDA so a rule can alert
-        _logger.exception("SSH connection failed for host '%s': %s", hostname, e)
+        _logger.exception("SSH connection failed for host '%s'", hostname)
         await event_queue.put(create_error_event(hostname, str(e)))
 
 
@@ -772,26 +774,45 @@ async def main(queue: asyncio.Queue, args: dict[str, Any]) -> None:
                ansible-rulebook delivers them to the rule engine.
         args:  Everything the user wrote under the plugin name in the
                rulebook YAML, as a Python dict.
+
     """
     # ── Validate required args ───────────────────────────────────────────────
     host_list = args.get("hosts", [])
     if not host_list:
-        raise ValueError("AIXSyslogMonitor: 'hosts' list is required.")
+        msg = "AIXSyslogMonitor: 'hosts' list is required."
+        raise ValueError(msg)
 
     check_interval = int(args.get("interval", 30))
     emit_initial = bool(args.get("emit_initial", False))
 
     # ── Per-host state dict ──────────────────────────────────────────────────
     # Stores the byte offset watermark for each host.
-    # Shape: { "10.32.148.132": { "last_offset": 142857 } }
+    # Each key is a host name; each value holds that host's last_offset (bytes read).
     syslog_states: dict[str, Any] = {}
 
     # ── Step 1: Initial scan — run once per host on startup ──────────────────
     for host_info in host_list:
-        await initial_scan(host_info, args, syslog_states, queue, emit_initial)
+        await initial_scan(host_info, args, syslog_states, queue, emit_initial=emit_initial)
+
+    # ── Step 1b: Drop hosts that failed the syslog configuration check ───────
+    # initial_scan() does not set a watermark for those hosts (it already
+    # emitted an aix_syslog_config_error event with fix instructions).
+    # Polling them would raise KeyError in monitor_host() and stop the whole
+    # plugin, including monitoring of every healthy host, so skip them.
+    # Hosts that only had an SSH failure still have a watermark and stay.
+    active_hosts = []
+    for host_info in host_list:
+        if host_info["host"] in syslog_states:
+            active_hosts.append(host_info)
+        else:
+            _logger.warning(
+                "Not monitoring host '%s': syslog is not configured. "
+                "Fix it on the host and restart ansible-rulebook.",
+                host_info["host"],
+            )
 
     # ── Step 2: Poll loop — runs forever ─────────────────────────────────────
     while True:
         await asyncio.sleep(check_interval)        # wait N seconds
-        for host_info in host_list:
+        for host_info in active_hosts:
             await monitor_host(host_info, args, syslog_states, queue)
