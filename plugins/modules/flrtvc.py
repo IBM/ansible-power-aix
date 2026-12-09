@@ -769,6 +769,17 @@ def check_epkgs(epkg_list, lpps, efixes, blockers=None):
             epkgs_reject.append(epkg['reject'])
             continue
 
+        # skip an efix that is already installed: it is not to install again and
+        # its own installed copy must not be seen as blocking it (force_scope: blocking)
+        if epkg['label'] and epkg['label'] in efixes:
+            msg_path = os.path.basename(epkg['path'])
+            msg_label = epkg['label']
+            reject_msg = f'{msg_path}: efix {msg_label} is already installed'
+            epkg['reject'] = reject_msg
+            module.log(f'reject {reject_msg}')
+            epkgs_reject.append(reject_msg)
+            continue
+
         # check file locked by efix already installed
         for file in epkg['files']:
             if file in locked_files:
@@ -1255,8 +1266,15 @@ def run_downloader(urls, dst_path, resize_fs=True, blockers=None):
                         module.log(f'EXCEPTION {exc}')
                         results['meta']['messages'].append(msg)
                 elif tarfile.is_tarfile(dst):
+                    tar_roots = set()
                     try:
                         with tarfile.open(dst, mode='r', encoding="utf-8") as tar:
+
+                            # top level directories of this tar, the only ones of tardir to scan
+                            # below: tardir is shared with the other URLs and kept between runs
+                            # when clean is false, so it can hold content FLRTVC did not select
+                            tar_roots.update(os.path.normpath(name).split(os.sep)[0] for name in tar.getnames())
+                            tar_roots.difference_update({'.', '', '..'})
 
                             # find all epkg in tar file
                             epkgs = [epkg for epkg in tar.getnames() if re.search(r'(\b[\w.-]+.epkg.Z\b)$', epkg)]
@@ -1300,7 +1318,7 @@ def run_downloader(urls, dst_path, resize_fs=True, blockers=None):
                         # Process nested tar files for efixes and installp packages
                         # Skip if already processed (avoids duplicate work when multiple URLs point to same tardir)
                         if os.path.exists(tar_dir):
-                            for subdir in os.listdir(tar_dir):
+                            for subdir in sorted(tar_roots):
                                 subdir_path = os.path.join(tar_dir, subdir)
 
                                 # Skip if already processed

@@ -439,3 +439,135 @@ class TestRunDownloaderNestedTar(unittest.TestCase):
 
         self.assertEqual(meta['discover'], ['deep_fix1/sub/IJ00004m1a.261028.epkg.Z'])
         self.assertEqual(len(meta['download']), 1)
+
+
+def _emgr_d(label, pkg_date, fileset, prereq_lines, files=None):
+    """Build the 'emgr -dXv3 | grep -p -e PREREQ -e PACKAG' output of an efix"""
+    files = files or [f'/usr/{label}/file']
+    return (f"LABEL:            {label}\n"
+            f"PACKAGING DATE:   {pkg_date}\n"
+            "PRE-REQUISITES:   yes\n"
+            + ''.join(f"   LOCATION:      {f}\n   PACKAGE:       {fileset}\n" for f in files)
+            + "\n"
+            "+-----------------------------------------------------------------------------+\n"
+            'Displaying Configuration File "PREREQ"\n'
+            "+-----------------------------------------------------------------------------+\n"
+            + ''.join(f"{line}\n" for line in prereq_lines))
+
+
+def _lpps(**levels):
+    """{fileset: level} -> the dict returned by parse_lpps_info()"""
+    return {fs.replace('_', '.'): {'str': lvl, 'int': [int(x) for x in lvl.split('.')]} for fs, lvl in levels.items()}
+
+
+class TestCheckEpkgsInstalled(unittest.TestCase):
+    """Second run of aix_vios_advisory2: efixes installed by the first run are found again"""
+
+    ESA_FILES = ['/usr/esa/bin/fileupload', '/usr/esa/sbin/sa_snap']
+    OS_FILES = ['/usr/bin/awk', '/usr/bin/ftp']
+
+    def setUp(self):
+        self.emgr = {}
+        flrtvc.results = {'changed': False, 'msg': '', 'meta': {'messages': []}}
+        self.module = mock.Mock()
+        self.module.run_command.side_effect = lambda cmd, use_unsafe_shell=False: \
+            (0, self.emgr[cmd.split(' -e ')[1].split(' ')[0]], '')
+        flrtvc.module = self.module
+        self.lpps = _lpps(bos_esagent='7.3.4.2', bos_net_tcp_ftp='7.3.4.1')
+        # what emgr -l reports after the first run
+        self.installed = {
+            'IJ60218s3b': {'files': {f: f for f in self.ESA_FILES}, 'packages': {'bos.esagent': 'bos.esagent'}},
+            'IJ60818s2a': {'files': {f: f for f in self.OS_FILES}, 'packages': {'bos.net.tcp.ftp': 'bos.net.tcp.ftp'}},
+        }
+        esa = {'IJ60218s3b': ('Fri Nov  6 12:05:30 CST 2026', '7.3.4.2', self.ESA_FILES),
+               'IJ60222seb': ('Fri Nov  6 11:39:38 CST 2026', '7.2.5.201', self.ESA_FILES),
+               'IJ60875s5b': ('Fri Nov  6 10:47:03 CST 2026', '7.3.2.1', self.ESA_FILES[1:]),
+               'IJ60876s3b': ('Fri Nov  6 10:54:19 CST 2026', '7.3.3.1', self.ESA_FILES[1:])}
+        for label, (date, lvl, files) in esa.items():
+            self.emgr[label] = _emgr_d(label, date, 'bos.esagent', [f'bos.esagent {lvl} {lvl} PREREQ'], files)
+        self.emgr['IJ60818s2a'] = _emgr_d('IJ60818s2a', 'Mon Nov  9 05:10:09 CST 2026', 'bos.net.tcp.ftp',
+                                          ['bos.net.tcp.ftp 7.3.4.1 7.3.4.1'], self.OS_FILES)
+
+    def test_installed_efixes_not_blockers(self):
+        blockers = set()
+        check, reject = flrtvc.check_epkgs(list(self.emgr), self.lpps, self.installed, blockers)
+        self.assertEqual(check, [])
+        self.assertEqual(blockers, set())
+        self.assertIn('IJ60218s3b: efix IJ60218s3b is already installed', reject)
+        self.assertIn('IJ60818s2a: efix IJ60818s2a is already installed', reject)
+        self.assertFalse(any('is locking' in m for m in flrtvc.results['meta']['messages']))
+
+    def test_first_run_unchanged(self):
+        # nothing installed yet: same result as before the fix
+        blockers = set()
+        check, reject = flrtvc.check_epkgs(list(self.emgr), self.lpps, {}, blockers)
+        self.assertEqual(sorted(check), ['IJ60218s3b', 'IJ60818s2a'])
+        self.assertEqual(blockers, set())
+
+    def test_real_blocker_still_found(self):
+        # an older efix on the same files, under another label, still blocks and is reported
+        older = {'IJ59999s1a': {'files': {'/usr/bin/awk': '/usr/bin/awk'}, 'packages': {'bos.rte.shell': 'bos.rte.shell'}}}
+        blockers = set()
+        check, reject = flrtvc.check_epkgs(['IJ60818s2a'], self.lpps, older, blockers)
+        self.assertEqual(check, [])
+        self.assertEqual(blockers, {'IJ59999s1a'})
+
+
+class TestRunDownloaderStaleTardir(TestRunDownloaderNestedTar):
+    """tardir is kept between runs (clean: false): only the content of this run's tars is used"""
+
+    # reuse the setUp and helpers only, the parent tests run once in their own class
+    test_nested_tar_epkgs = None
+    test_epkg_listed_once = None
+
+    def _write_tar(self, name, files):
+        with open(os.path.join(self.work, name), 'wb') as f:
+            f.write(_tar_bytes(files))
+
+    def _new_run(self):
+        flrtvc.results = {'changed': False, 'msg': '', 'meta': {'messages': []}}
+
+    def test_stale_nested_efix_ignored(self):
+        self._write_tar('advA.tar', {'advA/Advisory.asc': b'a',
+                                     'advA/nfs4.tar': _tar_bytes({'nfs4/IJ00111s3a.261106.epkg.Z': b'e'})})
+        meta = self._run(['https://aix.software.ibm.com/aix/efixes/security/advA.tar'])
+        self.assertEqual(meta['discover'], ['advA/nfs4/IJ00111s3a.261106.epkg.Z'])
+
+        # second run: the report only lists fixB, advA is left in tardir
+        self._new_run()
+        self._write_tar('fixB.tar', {'fixB/IJ00222m1a.261028.epkg.Z': b'e'})
+        meta = self._run(['https://aix.software.ibm.com/aix/efixes/security/fixB.tar'])
+        self.assertEqual(meta['discover'], ['fixB/IJ00222m1a.261028.epkg.Z'])
+        self.assertEqual(meta['download'], [os.path.join(self.work, 'tardir', 'fixB', 'IJ00222m1a.261028.epkg.Z')])
+
+    def test_stale_installp_dir_ignored(self):
+        def run_command(cmd, use_unsafe_shell=False):
+            if cmd[0] == '/usr/bin/oslevel':
+                return 0, '7300-04-01-2546\n', ''
+            if cmd[:2] == ['/usr/sbin/installp', '-ld']:
+                return 0, '  Fileset Name                Level\n', ''
+            return 1, '', ''
+        self.module.run_command.side_effect = run_command
+
+        self._write_tar('perl_fix15.tar', {'perl_fix15/perl_53829.tar': _tar_bytes({'perl_53829/perl.rte': b'i'})})
+        meta = self._run(['https://aix.software.ibm.com/aix/efixes/security/perl_fix15.tar'])
+        self.assertEqual(meta['installp'], [os.path.join(self.work, 'tardir', 'perl_fix15', 'perl_53829')])
+
+        self._new_run()
+        self._write_tar('perl_fix16.tar', {'perl_fix16/perl_538210.tar': _tar_bytes({'perl_538210/perl.rte': b'i'})})
+        meta = self._run(['https://aix.software.ibm.com/aix/efixes/security/perl_fix16.tar'])
+        self.assertEqual(meta['installp'], [os.path.join(self.work, 'tardir', 'perl_fix16', 'perl_538210')])
+
+    def test_several_tars_same_run(self):
+        # all the tars of one run are still processed
+        self._write_tar('fixA.tar', {'fixA/IJ00001m1a.261028.epkg.Z': b'e'})
+        self._write_tar('advB.tar', {'advB/x.tar': _tar_bytes({'x/IJ00002s3a.261106.epkg.Z': b'e'})})
+        meta = self._run(['https://aix.software.ibm.com/aix/efixes/security/fixA.tar',
+                          'https://aix.software.ibm.com/aix/efixes/security/advB.tar'])
+        self.assertEqual(sorted(meta['discover']), ['advB/x/IJ00002s3a.261106.epkg.Z', 'fixA/IJ00001m1a.261028.epkg.Z'])
+
+    def test_tar_with_dot_prefix(self):
+        # members stored as ./name/... are mapped to the same top level directory
+        self._write_tar('advC.tar', {'./advC/n.tar': _tar_bytes({'n/IJ00003s3a.261106.epkg.Z': b'e'})})
+        meta = self._run(['https://aix.software.ibm.com/aix/efixes/security/advC.tar'])
+        self.assertEqual(meta['discover'], ['advC/n/IJ00003s3a.261106.epkg.Z'])
