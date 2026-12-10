@@ -16,3 +16,30 @@ ipsec_ike_start_wait: 5
 
 # Wait time after activating tunnel (seconds)
 ipsec_ike_activate_wait: 5
+
+# ── Config generation flag
+# Set to true  → role generates the XML from ipsec_ike_tunnels /
+#                ipsec_data_tunnels and writes it to ipsec_config_file.
+# Set to false → role expects the XML to already exist on the remote host at
+#                ipsec_config_file; no generation is performed.
+ipsec_generate_config: false
+
+# IKE tunnel definitions (list of dicts) — required when
+# ipsec_generate_config: true.  Each entry drives one IKETunnel +
+# (optionally) IKEPresharedKey blocks; entries with the same protection_ref
+# share one IKEProtection block.
+ipsec_ike_tunnels: []
+
+# IPSec data tunnel definitions (list of dicts) — required when
+# ipsec_generate_config: true.  Each entry drives one IPSecTunnel block.
+# Unique protection_ref and proposal_ref values are deduplicated automatically.
+ipsec_data_tunnels: []
+
+# Optional IKEGroup definitions (list of dicts), referenced from a tunnel with
+# remote_id_type: ike_group.  Each entry: name, ids.
+ipsec_ike_groups: []
+
+# Optional IPSecProposal definitions (list of dicts).  A data tunnel whose
+# proposal_ref names an entry here uses it; any other proposal_ref is built from
+# the keys on the data tunnel itself.  Each entry: name, protocols.
+ipsec_proposals: []
