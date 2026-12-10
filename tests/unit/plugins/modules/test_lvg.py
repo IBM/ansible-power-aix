@@ -50,10 +50,10 @@ init_result = {
 class TestMakeVG(unittest.TestCase):
     def setUp(self):
         global params, init_result
-        lvg.result = init_result
+        lvg.result = copy.deepcopy(init_result)
         self.vg_name = params['vg_name']
         self.module = mock.Mock()
-        self.module.params = params
+        self.module.params = copy.deepcopy(params)
         self.module.fail_json = fail_json
         rc, stdout, stderr = (0, "sample stdout", "sample stderr")
         self.module.run_command.return_value = (rc, stdout, stderr)
@@ -79,11 +79,11 @@ class TestMakeVG(unittest.TestCase):
 class TestExtendVG(unittest.TestCase):
     def setUp(self):
         global params, init_result
-        lvg.result = init_result
+        lvg.result = copy.deepcopy(init_result)
         self.vg_name = params['vg_name']
         self.vg_state = True
         self.module = mock.Mock()
-        self.module.params = params
+        self.module.params = copy.deepcopy(params)
         self.module.fail_json = fail_json
         self.module.exit_json = exit_json
         rc, stdout, stderr = (0, "sample stdout", "sample stderr")
@@ -168,11 +168,11 @@ class TestExtendVG(unittest.TestCase):
 class TestChangeVG(unittest.TestCase):
     def setUp(self):
         global params, init_result
-        lvg.result = init_result
+        lvg.result = copy.deepcopy(init_result)
         self.vg_name = params['vg_name']
         self.vg_state = True
         self.module = mock.Mock()
-        self.module.params = params
+        self.module.params = copy.deepcopy(params)
         self.module.fail_json = fail_json
         self.module.exit_json = exit_json
         rc, stdout, stderr = (0, "sample stdout", "sample stderr")
@@ -280,11 +280,11 @@ class TestChangeVG(unittest.TestCase):
 class TestReduceVG(unittest.TestCase):
     def setUp(self):
         global params, init_result
-        lvg.result = init_result
+        lvg.result = copy.deepcopy(init_result)
         self.vg_name = params['vg_name']
         self.vg_state = True
         self.module = mock.Mock()
-        self.module.params = params
+        self.module.params = copy.deepcopy(params)
         self.module.fail_json = fail_json
         rc, stdout, stderr = (0, "sample stdout", "sample stderr")
         self.module.run_command.return_value = (rc, stdout, stderr)
@@ -377,11 +377,11 @@ class TestReduceVG(unittest.TestCase):
 class TestVaryVG(unittest.TestCase):
     def setUp(self):
         global params, init_result
-        lvg.result = init_result
+        lvg.result = copy.deepcopy(init_result)
         self.vg_name = params['vg_name']
         self.vg_state = True
         self.module = mock.Mock()
-        self.module.params = params
+        self.module.params = copy.deepcopy(params)
         self.module.fail_json = fail_json
         rc, stdout, stderr = (0, "sample stdout", "sample stderr")
         self.module.run_command.return_value = (rc, stdout, stderr)
@@ -456,3 +456,59 @@ class TestVaryVG(unittest.TestCase):
         self.assertTrue(result['changed'])
         pattern = r"Volume group.*deactivated"
         self.assertRegex(result['msg'], pattern)
+
+
+class TestFindVGState(unittest.TestCase):
+    def setUp(self):
+        lvg.result = dict(changed=False, msg='', cmd='', stdout='', stderr='')
+        self.module = mock.Mock()
+        self.module.params = copy.deepcopy(params)
+        self.module.fail_json = fail_json
+
+    def _set_lsvg(self, active, every):
+        def run_command(cmd):
+            return (0, active if cmd == 'lsvg -o' else every, '')
+        self.module.run_command.side_effect = run_command
+
+    def test_vg_active(self):
+        self._set_lsvg("rootvg\ntestvg\n", "rootvg\ntestvg\n")
+        self.assertTrue(lvg.find_vg_state(self.module, "testvg"))
+
+    def test_vg_varied_off(self):
+        self._set_lsvg("rootvg\n", "rootvg\ntestvg\n")
+        self.assertFalse(lvg.find_vg_state(self.module, "testvg"))
+
+    def test_vg_does_not_exist(self):
+        self._set_lsvg("rootvg\n", "rootvg\n")
+        self.assertIsNone(lvg.find_vg_state(self.module, "testvg"))
+
+    def test_vg_name_substring_of_existing_vg_is_not_a_match(self):
+        # Regression for issue 768: 'rootvg_clone' is a substring of
+        # 'rootvg_clone2' but is a different (non-existent) VG.
+        self._set_lsvg("rootvg\nrootvg_clone2\n", "rootvg\nrootvg_clone2\n")
+        self.assertIsNone(lvg.find_vg_state(self.module, "rootvg_clone"))
+        self.assertIsNone(lvg.find_vg_state(self.module, "vg"))
+
+
+class TestRunCmdFailureMessage(unittest.TestCase):
+    def setUp(self):
+        lvg.result = dict(changed=False, msg='', cmd='', stdout='', stderr='')
+        self.module = mock.Mock()
+        self.module.params = copy.deepcopy(params)
+        self.module.fail_json = fail_json
+
+    def test_stderr_included_in_failure_msg(self):
+        self.module.run_command.return_value = (
+            1, "", "0516-306 : Unable to find volume group testvg.")
+        with self.assertRaises(AnsibleFailJson) as result:
+            lvg.get_vg_props(self.module)
+        msg = result.exception.args[0]['msg']
+        self.assertIn("Failed to fetch volume group properties.", msg)
+        self.assertIn("0516-306", msg)
+
+    def test_empty_stderr_leaves_msg_unchanged(self):
+        self.module.run_command.return_value = (1, "", "  ")
+        with self.assertRaises(AnsibleFailJson) as result:
+            lvg.get_vg_props(self.module)
+        self.assertEqual(result.exception.args[0]['msg'],
+                         "Failed to fetch volume group properties.")

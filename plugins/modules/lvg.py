@@ -563,6 +563,8 @@ def run_cmd(module, cmd, success_msg, fail_msg, init_props=None, fetch=False):
     result['stderr'] = stderr
     if rc != 0:
         result['msg'] += fail_msg
+        if stderr and stderr.strip():
+            result['msg'] += f" Error: {stderr.strip()}"
         module.fail_json(**result)
     else:
         if (init_props is None) or (init_props != get_vg_props(module)):
@@ -625,12 +627,12 @@ def find_vg_state(module, vg_name):
     cmd = 'lsvg -o'
     fail_msg = f"Command {cmd} failed."
     run_cmd(module, cmd, None, fail_msg, fetch=True)
-    active_vgs = result['stdout']
+    active_vgs = set(result['stdout'].split())
 
     cmd = 'lsvg'
     fail_msg = f"Command {cmd} failed."
     run_cmd(module, cmd, None, fail_msg, fetch=True)
-    all_vgs = result['stdout']
+    all_vgs = set(result['stdout'].split())
 
     if vg_name in all_vgs and vg_name not in active_vgs:
         return False
