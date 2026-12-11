@@ -8,6 +8,8 @@
     lpp_source_v: lpp_source_test4
     software_lpp_source: /nim1/lpp_source
     lpp_source_location: /nim1/lpp_source_test4
+    temp_lpp_name: ''
+    extra_dir: ''
 
   tasks:
     - name: Create/define an lpp_source NIM resource object from the software in the system.
@@ -53,3 +55,10 @@
         that:
           - "{{ result.nim_resource_found }}"
         fail_msg: "Problem: No lpp_source object types found."
+
+    - name: "Update lpp_source from source"
+      ibm.power_aix.nim_resource:
+        action: update
+        name: "{{ temp_lpp_name }}"
+        attributes:
+          source: "{{ extra_dir }}"
