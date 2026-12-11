@@ -148,8 +148,8 @@ EXAMPLES = r'''
   ibm.power_aix.ssh_config:
     action: get
     names:
-    - StrictHostKeyChecking
-    - ServerAliveInterval
+      - StrictHostKeyChecking
+      - ServerAliveInterval
   register: ssh_values
 
 - name: Set the defaults for all the hosts, a block can change them
@@ -186,7 +186,7 @@ EXAMPLES = r'''
     action: remove
     host: bastion.example.com
     names:
-    - ForwardAgent
+      - ForwardAgent
 
 - name: Remove the full Host block of the jump host
   ibm.power_aix.ssh_config:

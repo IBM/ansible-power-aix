@@ -123,43 +123,43 @@ EXAMPLES = r'''
   ibm.power_aix.ssh_keys:
     action: list
     users:
-    - ALL
+      - ALL
 
 - name: Distribute a public key to two users
   ibm.power_aix.ssh_keys:
     action: add
     users:
-    - ansadmin
-    - backup
+      - ansadmin
+      - backup
     keys:
-    - "{{ lookup('file', 'files/ansadmin_ed25519.pub') }}"
+      - "{{ lookup('file', 'files/ansadmin_ed25519.pub') }}"
 
 - name: Remove the key of a user who left the team
   ibm.power_aix.ssh_keys:
     action: remove
     users:
-    - appuser
+      - appuser
     fingerprints:
-    - 'SHA256:4mSvVbJ7m7t6wG1ZkS1aT3jO0Yx9bQ6pX2cV8nL0rE4'
+      - 'SHA256:4mSvVbJ7m7t6wG1ZkS1aT3jO0Yx9bQ6pX2cV8nL0rE4'
 
 - name: Rotate the key of an application user in one step
   ibm.power_aix.ssh_keys:
     action: rotate
     users:
-    - appuser
+      - appuser
     keys:
-    - "{{ lookup('file', 'files/appuser_new.pub') }}"
+      - "{{ lookup('file', 'files/appuser_new.pub') }}"
     old_keys:
-    - "{{ lookup('file', 'files/appuser_old.pub') }}"
+      - "{{ lookup('file', 'files/appuser_old.pub') }}"
 
 # Rotation of the key that Ansible itself connects with: add, verify, then remove.
 - name: Add the new key (still connected with the old key)
   ibm.power_aix.ssh_keys:
     action: add
     users:
-    - ansadmin
+      - ansadmin
     keys:
-    - "{{ lookup('file', new_key ~ '.pub') }}"
+      - "{{ lookup('file', new_key ~ '.pub') }}"
 
 - name: Connect with the new key from now on
   ansible.builtin.set_fact:
@@ -175,9 +175,9 @@ EXAMPLES = r'''
   ibm.power_aix.ssh_keys:
     action: remove
     users:
-    - ansadmin
+      - ansadmin
     keys:
-    - "{{ lookup('file', old_key ~ '.pub') }}"
+      - "{{ lookup('file', old_key ~ '.pub') }}"
 '''
 
 RETURN = r'''
