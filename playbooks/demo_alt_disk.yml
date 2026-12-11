@@ -83,18 +83,32 @@
         phases_to_execute: "3"
         bootlist: true
 
-    - name: Run install action on existing altinst_rootvg with phases option
+    - name: Perform phase 1 alternate disk copy of the rootvg to hdisk2
+      ibm.power_aix.alt_disk:
+        action: copy
+        targets: hdisk2
+        phases_to_execute: "1"
+
+    - name: Run install action on existing altinst_rootvg with phase 2 option
+      ibm.power_aix.alt_disk:
+        action: install
+        existing_altinst_rootvg: hdisk2
+        phases_to_execute: "2"
+        filesets: "printers.msg.en_US.rte"
+        image_location: /mnt/2534B_73H/installp/ppc
+
+    - name: Run install action on existing altinst_rootvg with phases 23 option
+      ibm.power_aix.alt_disk:
+        action: install
+        existing_altinst_rootvg: hdisk2
+        phases_to_execute: "23"
+        filesets: "printers.ibm6180.rte"
+        image_location: /mnt/2534B_73H/installp/ppc
+
+    - name: Run install action on a free disk with phases 12 option
       ibm.power_aix.alt_disk:
         action: install
         existing_altinst_rootvg: hdisk2
         phases_to_execute: "12"
         filesets: "printers.msg.en_US.rte"
-        image_location: /mnt/2534B_73H/installp/ppc
-
-    - name: Run install action on existing altinst_rootvg with phase 3 option
-      ibm.power_aix.alt_disk:
-        action: install
-        existing_altinst_rootvg: hdisk2
-        phases_to_execute: "3"
-        filesets: "printers.ibm6180.rte"
         image_location: /mnt/2534B_73H/installp/ppc
