@@ -131,7 +131,10 @@ options:
     default: false
   phases_to_execute:
     description:
-    - When I(action=copy), specifies the phase or phases to execute during this invocation of alt_disk_copy.
+    - When I(action=copy) or I(action=install), specifies the phase or phases to execute during
+      this invocation of alt_disk_copy.
+    - When I(action=install), C(2), C(23), C(12), and C(all) are allowed (C(12) and C(all)
+      require that no C(altinst_rootvg) exists yet).
     - C(1) only phases 1 to execute
     - C(2) only phases 2 to execute
     - C(3) only phases 3 to execute
@@ -168,6 +171,31 @@ EXAMPLES = r'''
   ibm.power_aix.alt_disk:
     action: copy
     disk_size_policy: minimize
+
+- name: Run Phase 1 clone on hdisk1
+  ibm.power_aix.alt_disk:
+    action: copy
+    targets:
+      - hdisk1
+    phases_to_execute: '1'
+
+- name: Run Phase 2 update_all on existing alternate rootvg
+  ibm.power_aix.alt_disk:
+    action: install
+    existing_altinst_rootvg: hdisk1
+    bundle_name: update_all
+    installp_flags: acgXY
+    image_location: /mnt
+    phases_to_execute: '2'
+
+- name: Clone and run update_all in a single step on a free disk
+  ibm.power_aix.alt_disk:
+    action: install
+    existing_altinst_rootvg: hdisk1
+    bundle_name: update_all
+    installp_flags: acgXY
+    image_location: /mnt
+    phases_to_execute: all
 
 - name: Perform a cleanup of any existing alternate disk copy
   ibm.power_aix.alt_disk:
@@ -786,15 +814,35 @@ def check_phases_to_execute(module):
                 results['changed'] = False
                 module.exit_json(**results)
             else:
-                return
+                results['msg'] = (
+                    f"Phase {phase} is not allowed because an altinst_rootvg already exists "
+                    f"on disk {found_altdisk}."
+                )
+                results['changed'] = False
+                module.fail_json(**results)
         if (old_phase == 1 and phase in ("2", "23")) or (old_phase == 2 and phase == "3"):
             return
 
-        # block if ANY requested phase already completed
-        elif any(int(p) <= old_phase for p in phase if p.isdigit()):
+        requested_phases = [int(p) for p in phase if p.isdigit()]
+        # skip idempotently only if ALL requested phases are already completed
+        if requested_phases and all(p <= old_phase for p in requested_phases):
             results['msg'] = f"Phase {phase} is not allowed because phase {old_phase} is already completed for disk {hdisks}."
             results['changed'] = False
             module.exit_json(**results)
+        elif phase in ("1", "12"):
+            results['msg'] = (
+                f"Phase {phase} is not allowed because an altinst_rootvg already exists "
+                f"on disk {found_altdisk}."
+            )
+            results['changed'] = False
+            module.fail_json(**results)
+        elif any(p <= old_phase for p in requested_phases):
+            results['msg'] = (
+                f"Phase {phase} is not allowed because phase {old_phase} is already completed "
+                f"for disk {hdisks}."
+            )
+            results['changed'] = False
+            module.fail_json(**results)
         elif old_phase == 1 and phase == "3":
             results['msg'] = f"After phase 1, only phase 2 or 23 is allowed. You are trying phase {phase}."
             module.fail_json(**results)
@@ -817,6 +865,10 @@ def alt_rootvg_op(module):
     phase = module.params['phases_to_execute']
     action = module.params['action']
 
+    if not module.params['existing_altinst_rootvg']:
+        results['msg'] = 'Please provide existing_altinst_rootvg.'
+        module.fail_json(**results)
+
     if not module.params['image_location']:
         msg = 'Please provide the image location.'
         results['msg'] = msg
@@ -827,7 +879,7 @@ def alt_rootvg_op(module):
         results['msg'] = msg
         module.fail_json(**results)
     if module.params['phases_to_execute']:
-        if phase in ("1", "2", "23"):
+        if phase in ("1", "3"):
             results['msg'] = f"Phase {phase} is not allowed in action {action}."
             results['changed'] = False
             module.fail_json(**results)

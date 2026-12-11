@@ -23,3 +23,143 @@ ipsec_ike_cmd_remove_all: "ike cmd=remove all"
 
 # Device class
 ipsec_device_class: "ipsec"
+
+# Per-entry keys that feed shared XML blocks during config generation.
+# Entries sharing a protection_ref / proposal_ref produce one block built from
+# the first entry; later entries may omit these keys but must not set them to
+# a different value.
+ipsec_ike_protection_keys:
+  - ike_version
+  - ike_key_overlap
+  - ike_role
+  - ike_xcng_mode
+  - ike_flags_use_crl
+  - ike_responder_key_refresh_max_minutes
+  - ike_responder_key_refresh_min_minutes
+  - ike_responder_key_refresh_max_kb
+  - ike_responder_key_refresh_min_kb
+  - ike_ipsec_default_protection_ref
+  - ike_ipsec_default_allowed_types
+  - ike_transforms
+  - auth_method
+  - ike_encryption
+  - ike_hash
+  - ike_dh_group
+  - ike_prf
+  - ike_key_refresh_minutes
+ipsec_protection_keys:
+  - proposal_ref
+  - ipsec_role
+  - ipsec_key_overlap
+  - ipsec_initiator_dh_group
+  - ipsec_responder_dh_group
+  - ipsec_flags_use_commit_bit
+  - ipsec_flags_use_life_size
+  - ipsec_responder_key_refresh_max_minutes
+  - ipsec_responder_key_refresh_min_minutes
+  - ipsec_responder_key_refresh_max_kb
+  - ipsec_responder_key_refresh_min_kb
+ipsec_proposal_keys:
+  - proposal_protocol
+  - esp_encryption
+  - esp_authentication
+  - ah_authentication
+  - encapsulation_mode
+  - extended_seq_num
+  - key_refresh_minutes
+  - key_refresh_kb
+
+# Keys of one IKETransform; set per entry of ike_transforms, or on the IKE
+# tunnel entry itself when there is a single transform.
+ipsec_ike_transform_keys:
+  - auth_method
+  - ike_encryption
+  - ike_hash
+  - ike_dh_group
+  - ike_prf
+  - ike_key_refresh_minutes
+
+# Identity types accepted by config generation (AIX_VPN DTD, ikedb -o)
+ipsec_ike_id_types: ['ipv4', 'ipv6', 'fqdn', 'user_fqdn', 'asn1_dn', 'keyid', 'ipv4_subnet', 'ipv6_subnet']
+ipsec_data_id_types: ['ipv4_range', 'ipv6_range', 'ipv4', 'ipv6', 'ipv4_subnet', 'ipv6_subnet']
+ipsec_group_id_types: "{{ ipsec_ike_id_types + ['ipv4_range', 'ipv6_range'] }}"
+ipsec_default_allowed_types:
+  - Local_IPV4_Address
+  - Local_IPV6_Address
+  - Local_IPV4_Subnet
+  - Local_IPV6_Subnet
+  - Local_IPV4_Address_Range
+  - Local_IPV6_Address_Range
+  - Remote_IPV4_Address
+  - Remote_IPV6_Address
+  - Remote_IPV4_Subnet
+  - Remote_IPV6_Subnet
+  - Remote_IPV4_Address_Range
+  - Remote_IPV6_Address_Range
+
+# Values accepted for each key (AIX_VPN DTD, ikedb -o). All are compared as
+# strings, so ike_version: 2 is valid and an unquoted Yes (YAML true) is not.
+ipsec_yes_no: ['Yes', 'No']
+ipsec_roles: ['Initiator', 'Responder', 'Both', 'Neither']
+ipsec_dh_groups: ['1', '2', '5', '14', '19', '20', '21', '24']
+ipsec_ike_choices:
+  local_id_type: "{{ ipsec_ike_id_types }}"
+  remote_id_type: "{{ ipsec_ike_id_types + ['ike_group'] }}"
+  ike_version: ['1', '2']
+  ike_role: "{{ ipsec_roles }}"
+  ike_xcng_mode: ['Main', 'Aggressive', 'None']
+  ike_flags_use_crl: "{{ ipsec_yes_no }}"
+  ike_auto_start: "{{ ipsec_yes_no }}"
+  make_rule_with_optional_ip: "{{ ipsec_yes_no }}"
+  preshared_key_format: ['ASCII', 'Hex']
+  auth_method: ['Preshared_key', 'RSA_signatures', 'GSSAPI_Krb5', 'ECDSA256_signatures']
+  ike_encryption: ['DES-CBC', '3DES-CBC', 'AES-CBC-128', 'AES-CBC-192', 'AES-CBC-256']
+  ike_hash: ['SHA', 'MD5', 'AES_XCBC', 'SHA2_256', 'SHA2_512']
+  ike_dh_group: "{{ ipsec_dh_groups }}"
+  ike_prf: ['PRF_HMAC_MD5', 'PRF_HMAC_SHA1', 'PRF_AES_XCBC', 'PRF_SHA2_256', 'PRF_SHA2_512', 'NONE']
+ipsec_proposal_choices:
+  esp_encryption:
+    - ESP_DES
+    - ESP_3DES
+    - ESP_NULL
+    - ESP_AES_128
+    - ESP_AES_192
+    - ESP_AES_256
+    - ESP_AES128_GCM_16
+    - ESP_AES192_GCM_16
+    - ESP_AES256_GCM_16
+    - ESP_AES128_GMAC
+    - ESP_AES192_GMAC
+    - ESP_AES256_GMAC
+  esp_authentication: ['HMAC-MD5', 'HMAC-SHA', 'CMAC-AES-XCBC', 'HMAC-SHA2-512', 'NONE']
+  ah_authentication: ['AH_MD5', 'AH_SHA', 'AH_AES_XCBC', 'AH_AES_128_GMAC', 'AH_AES_192_GMAC', 'AH_AES_256_GMAC', 'AH_SHA2_512']
+  encapsulation_mode: ['Tunnel', 'Transport']
+  extended_seq_num: ['0', '1']
+ipsec_data_choices:
+  local_id_type: "{{ ipsec_data_id_types }}"
+  remote_id_type: "{{ ipsec_data_id_types + ['ike_group'] }}"
+  proposal_protocol: ['esp', 'ah', 'ah_esp']
+  auto_start: "{{ ipsec_yes_no }}"
+  on_demand: "{{ ipsec_yes_no }}"
+  ipsec_role: "{{ ipsec_roles }}"
+  ipsec_initiator_dh_group: "{{ ['0'] + ipsec_dh_groups }}"
+  ipsec_flags_use_commit_bit: "{{ ipsec_yes_no }}"
+  ipsec_flags_use_life_size: "{{ ipsec_yes_no }}"
+
+# Names derived from the tunnel lists, used by validation and the template.
+# proposal_ref is a name, a space-separated string of names, or a list.
+ipsec_gen_proposal_refs: "{{ (ipsec_data_tunnels | map(attribute='proposal_ref') | flatten | join(' ')).split() | unique }}"
+ipsec_gen_defined_proposals: "{{ ipsec_proposals | map(attribute='name') | list }}"
+ipsec_gen_inline_proposals: "{{ ipsec_gen_proposal_refs | reject('in', ipsec_gen_defined_proposals) | list }}"
+ipsec_gen_group_names: "{{ ipsec_ike_groups | map(attribute='name') | list }}"
+ipsec_gen_data_protections: "{{ ipsec_data_tunnels | map(attribute='protection_ref') | unique }}"
+# Every value of an XML ID attribute; the DTD needs them unique across all of
+# these element types.
+ipsec_gen_xml_ids: >-
+  {{ (ipsec_ike_tunnels | map(attribute='name') | list)
+     + (ipsec_data_tunnels | map(attribute='name') | list)
+     + (ipsec_ike_tunnels | map(attribute='protection_ref') | unique)
+     + ipsec_gen_data_protections
+     + ipsec_gen_inline_proposals
+     + ipsec_gen_defined_proposals
+     + ipsec_gen_group_names }}

@@ -1,0 +1,450 @@
+---
+- name: Manage the OpenSSH client configuration on AIX
+  hosts: "{{ host_name }}"
+  gather_facts: false
+  vars:
+    host_name: alttest
+    ssh_config_file: /path/ssh_config
+    ssh_config_path: /tmp/ssh_config.demo
+
+  tasks:
+
+    - name: List the active directives
+      ibm.power_aix.ssh_config:
+        action: list
+        path: "{{ ssh_config_path }}"
+    - name: Get the file value and the effective value of directives
+      ibm.power_aix.ssh_config:
+        action: get
+        path: "{{ ssh_config_path }}"
+        names:
+          - StrictHostKeyChecking
+          - Port
+          - ForwardAgent
+    - name: Set a directive
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        directives:
+          StrictHostKeyChecking: 'no'
+          ConnectTimeout: 30
+        backup: false
+    - name: Set the same directive again (idempotent)
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        directives:
+          StrictHostKeyChecking: 'no'
+        backup: false
+    - name: Set the same directive with the name in lower case (idempotent)
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        directives:
+          stricthostkeychecking: 'no'
+        backup: false
+    - name: Set a value with several words
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        directives:
+          GlobalKnownHostsFile: '/etc/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts2'
+        backup: false
+    - name: Set the same value with extra spaces (idempotent)
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        directives:
+          GlobalKnownHostsFile: '/etc/ssh/ssh_known_hosts     /etc/ssh/ssh_known_hosts2'
+        backup: false
+    - name: Set a value without quotes, the boolean is written as no
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        directives:
+          ForwardX11: false
+        backup: false
+    - name: Set the same value with quotes (idempotent)
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        directives:
+          ForwardX11: 'no'
+        backup: false
+    - name: Set several directives
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        directives:
+          ServerAliveInterval: '60'
+          ServerAliveCountMax: '3'
+          HashKnownHosts: 'yes'
+        backup: false
+    - name: Set the same directives again (idempotent)
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        directives:
+          ServerAliveInterval: '60'
+          ServerAliveCountMax: '3'
+          HashKnownHosts: 'yes'
+        backup: false
+    - name: Preview a change in check mode
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        directives:
+          BatchMode: 'yes'
+        backup: false
+      check_mode: true
+    - name: Get the directive after check mode, it is not in the file
+      ibm.power_aix.ssh_config:
+        action: get
+        path: "{{ ssh_config_path }}"
+        names:
+          - BatchMode
+    - name: Set a directive with a backup of the file
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        directives:
+          ConnectTimeout: '45'
+        backup: true
+      register: ssh_backup
+    - name: Remove a directive
+      ibm.power_aix.ssh_config:
+        action: remove
+        path: "{{ ssh_config_path }}"
+        names:
+          - HashKnownHosts
+        backup: false
+    - name: Remove the same directive again (idempotent)
+      ibm.power_aix.ssh_config:
+        action: remove
+        path: "{{ ssh_config_path }}"
+        names:
+          - HashKnownHosts
+        backup: false
+    - name: Remove several directives
+      ibm.power_aix.ssh_config:
+        action: remove
+        path: "{{ ssh_config_path }}"
+        names:
+          - ServerAliveInterval
+          - ServerAliveCountMax
+          - ConnectTimeout
+          - ForwardX11
+          - GlobalKnownHostsFile
+          - StrictHostKeyChecking
+        backup: false
+
+    - name: Create the Host * block with the defaults of all the hosts
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        host: '*'
+        directives:
+          StrictHostKeyChecking: 'ask'
+          ServerAliveInterval: '60'
+        backup: false
+    - name: Create a new Host block with several directives, it is added before Host *
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        host: 'bastion.example.com'
+        directives:
+          User: 'admin'
+          ForwardAgent: 'yes'
+        backup: false
+    - name: Create the same Host block again (idempotent)
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        host: 'bastion.example.com'
+        directives:
+          User: 'admin'
+          ForwardAgent: 'yes'
+        backup: false
+    - name: Create a Host block with two names
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        host: 'web1 web2'
+        directives:
+          ServerAliveInterval: '30'
+        backup: false
+    - name: Use the same Host names with extra spaces (idempotent)
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        host: 'web1     web2'
+        directives:
+          ServerAliveInterval: '30'
+        backup: false
+    - name: Add a directive to the existing Host block
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        host: 'bastion.example.com'
+        directives:
+          Port: '2222'
+        backup: false
+    - name: Change a directive of the Host block
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        host: 'bastion.example.com'
+        directives:
+          User: 'ansible'
+        backup: false
+    - name: Set a global directive while Host blocks exist, it is added before the first Host line
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        directives:
+          HashKnownHosts: 'yes'
+        backup: false
+    - name: Set a global directive that a Host block also sets, the message says the Host value is ignored
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        directives:
+          ForwardAgent: 'no'
+        backup: false
+    - name: Set a Host directive that the global part also sets, the message says the value is ignored
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        host: 'web1 web2'
+        directives:
+          ForwardAgent: 'yes'
+        backup: false
+    - name: Remove the global directive, the Host values are used again
+      ibm.power_aix.ssh_config:
+        action: remove
+        path: "{{ ssh_config_path }}"
+        names:
+          - ForwardAgent
+        backup: false
+    - name: List the global part and all the blocks
+      ibm.power_aix.ssh_config:
+        action: list
+        path: "{{ ssh_config_path }}"
+    - name: List the directives of one Host block
+      ibm.power_aix.ssh_config:
+        action: list
+        path: "{{ ssh_config_path }}"
+        host: 'bastion.example.com'
+    - name: List a Host block that is not in the file
+      ibm.power_aix.ssh_config:
+        action: list
+        path: "{{ ssh_config_path }}"
+        host: 'nobody.example.com'
+    - name: Get a directive of a Host block, with the effective value for this host
+      ibm.power_aix.ssh_config:
+        action: get
+        path: "{{ ssh_config_path }}"
+        host: 'bastion.example.com'
+        names:
+          - User
+          - Port
+    - name: Get a directive of a Host block with two names, no effective value
+      ibm.power_aix.ssh_config:
+        action: get
+        path: "{{ ssh_config_path }}"
+        host: 'web1 web2'
+        names:
+          - ServerAliveInterval
+    - name: Remove a directive from the Host block
+      ibm.power_aix.ssh_config:
+        action: remove
+        path: "{{ ssh_config_path }}"
+        host: 'bastion.example.com'
+        names:
+          - Port
+        backup: false
+    - name: Remove the same directive from the Host block again (idempotent)
+      ibm.power_aix.ssh_config:
+        action: remove
+        path: "{{ ssh_config_path }}"
+        host: 'bastion.example.com'
+        names:
+          - Port
+        backup: false
+    - name: Remove a directive from a Host block that is not in the file
+      ibm.power_aix.ssh_config:
+        action: remove
+        path: "{{ ssh_config_path }}"
+        host: 'nobody.example.com'
+        names:
+          - Port
+        backup: false
+    - name: Remove the full Host block in check mode
+      ibm.power_aix.ssh_config:
+        action: remove_host
+        path: "{{ ssh_config_path }}"
+        host: 'bastion.example.com'
+        backup: false
+      check_mode: true
+    - name: Remove the full Host block
+      ibm.power_aix.ssh_config:
+        action: remove_host
+        path: "{{ ssh_config_path }}"
+        host: 'bastion.example.com'
+        backup: false
+    - name: Remove the same Host block again (idempotent)
+      ibm.power_aix.ssh_config:
+        action: remove_host
+        path: "{{ ssh_config_path }}"
+        host: 'bastion.example.com'
+        backup: false
+
+    - name: Create a new Match block with several directives, it is added before Host *
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        match: 'user oracle'
+        directives:
+          IdentityFile: '/root/.ssh/oracle_key'
+          Port: '2222'
+        backup: false
+    - name: Create the same Match block again (idempotent)
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        match: 'user oracle'
+        directives:
+          IdentityFile: '/root/.ssh/oracle_key'
+          Port: '2222'
+        backup: false
+    - name: Use the same Match condition with extra spaces (idempotent)
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        match: 'user     oracle'
+        directives:
+          Port: '2222'
+        backup: false
+    - name: Add a directive to the existing Match block
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        match: 'user oracle'
+        directives:
+          ConnectTimeout: '20'
+        backup: false
+    - name: Change a directive of the Match block
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        match: 'user oracle'
+        directives:
+          Port: '2200'
+        backup: false
+    - name: Create a Match block with two conditions
+      ibm.power_aix.ssh_config:
+        action: set
+        path: "{{ ssh_config_path }}"
+        match: 'host *.prod.example.com localuser root'
+        directives:
+          StrictHostKeyChecking: 'yes'
+        backup: false
+    - name: List the global part and all the blocks, with the Match blocks
+      ibm.power_aix.ssh_config:
+        action: list
+        path: "{{ ssh_config_path }}"
+    - name: List the directives of one Match block
+      ibm.power_aix.ssh_config:
+        action: list
+        path: "{{ ssh_config_path }}"
+        match: 'user oracle'
+    - name: List a Match block that is not in the file
+      ibm.power_aix.ssh_config:
+        action: list
+        path: "{{ ssh_config_path }}"
+        match: 'user nobody'
+    - name: Get a directive of a Match block, no effective value
+      ibm.power_aix.ssh_config:
+        action: get
+        path: "{{ ssh_config_path }}"
+        match: 'user oracle'
+        names:
+          - Port
+    - name: Remove a directive from the Match block
+      ibm.power_aix.ssh_config:
+        action: remove
+        path: "{{ ssh_config_path }}"
+        match: 'user oracle'
+        names:
+          - ConnectTimeout
+        backup: false
+    - name: Remove the same directive from the Match block again (idempotent)
+      ibm.power_aix.ssh_config:
+        action: remove
+        path: "{{ ssh_config_path }}"
+        match: 'user oracle'
+        names:
+          - ConnectTimeout
+        backup: false
+    - name: Remove a directive from a Match block that is not in the file
+      ibm.power_aix.ssh_config:
+        action: remove
+        path: "{{ ssh_config_path }}"
+        match: 'user nobody'
+        names:
+          - Port
+        backup: false
+    - name: Remove the full Match block in check mode
+      ibm.power_aix.ssh_config:
+        action: remove_match
+        path: "{{ ssh_config_path }}"
+        match: 'user oracle'
+        backup: false
+      check_mode: true
+    - name: Remove the full Match block
+      ibm.power_aix.ssh_config:
+        action: remove_match
+        path: "{{ ssh_config_path }}"
+        match: 'user oracle'
+        backup: false
+    - name: Remove the same Match block again (idempotent)
+      ibm.power_aix.ssh_config:
+        action: remove_match
+        path: "{{ ssh_config_path }}"
+        match: 'user oracle'
+        backup: false
+    - name: Remove the second Match block
+      ibm.power_aix.ssh_config:
+        action: remove_match
+        path: "{{ ssh_config_path }}"
+        match: 'host *.prod.example.com localuser root'
+        backup: false
+    - name: Remove the Host block with two names
+      ibm.power_aix.ssh_config:
+        action: remove_host
+        path: "{{ ssh_config_path }}"
+        host: 'web1 web2'
+        backup: false
+    - name: Remove the Host * block
+      ibm.power_aix.ssh_config:
+        action: remove_host
+        path: "{{ ssh_config_path }}"
+        host: '*'
+        backup: false
+    - name: Remove the global directive
+      ibm.power_aix.ssh_config:
+        action: remove
+        path: "{{ ssh_config_path }}"
+        names:
+          - HashKnownHosts
+        backup: false
+    - name: Remove the duplicate blocks from the test copy
+      ansible.builtin.blockinfile:
+        path: "{{ ssh_config_path }}"
+        marker: "# {mark} TEST DUPLICATE BLOCKS"
+        state: absent
+
+    - name: List the active directives of the real file
+      ibm.power_aix.ssh_config:
+        action: list
+        path: "{{ ssh_config_file }}"

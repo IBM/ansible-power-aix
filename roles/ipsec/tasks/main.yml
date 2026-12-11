@@ -12,6 +12,13 @@
     fail_msg: "ipsec_action must be 'up', 'down', or 'status'"
     success_msg: "Valid IPsec action: {{ ipsec_action }}"
 
+# generate XML config before bringup
+- name: Include IPsec XML config generation tasks
+  ansible.builtin.include_tasks: "generate_config.yml"
+  when:
+    - ipsec_action == 'up'
+    - ipsec_generate_config | bool
+
 # Run this to bringup ipsec tunnel
 - name: Include IPsec tunnel setup tasks
   ansible.builtin.include_tasks: "bringup.yml"
