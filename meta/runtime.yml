@@ -1,2 +1,7 @@
 ---
 requires_ansible: '>=2.16.0'
+plugin_routing:
+  modules:
+    # Old name, kept working for existing playbooks
+    _nim_upgradeios:
+      redirect: ibm.power_aix.nim_upgradeios
