@@ -1,0 +1,84 @@
+---
+- name: Query DNS name servers using nslookup
+  hosts: "{{ host_name }}"
+  gather_facts: false
+  vars:
+    host_name: all
+    lookup_name: ibm.com
+    name_server: 9.12.46.4
+    reverse_ip: 8.8.8.8
+
+  tasks:
+    - name: Look up the IP addresses of a host using the default name server
+      ibm.power_aix.nslookup:
+        name: "{{ lookup_name }}"
+      register: default_lookup
+
+    - name: Display the addresses found
+      ansible.builtin.debug:
+        var: default_lookup.nslookup_info.addresses
+
+    - name: Look up a host using a specific name server
+      ibm.power_aix.nslookup:
+        name: "{{ lookup_name }}"
+        server: "{{ name_server }}"
+      register: server_lookup
+
+    - name: Display the specific name server lookup output
+      ansible.builtin.debug:
+        var: server_lookup.stdout_lines
+
+    - name: Perform a reverse lookup of an IP address
+      ibm.power_aix.nslookup:
+        name: "{{ reverse_ip }}"
+      register: reverse_result
+
+    - name: Display the reverse lookup records
+      ansible.builtin.debug:
+        var: reverse_result.nslookup_info.records
+
+    - name: Look up the mail exchanger records of a domain over TCP
+      ibm.power_aix.nslookup:
+        name: "{{ lookup_name }}"
+        query_type: MX
+        vc: true
+      register: mx_result
+
+    - name: Display the MX lookup output
+      ansible.builtin.debug:
+        var: mx_result.stdout_lines
+
+    - name: Look up the name servers of a domain with timeout and retries
+      ibm.power_aix.nslookup:
+        name: "{{ lookup_name }}"
+        query_type: NS
+        timeout: 5
+        retry: 2
+      register: ns_result
+
+    - name: Display the NS lookup output
+      ansible.builtin.debug:
+        var: ns_result.stdout_lines
+
+    - name: Look up the SOA record without recursion on a specific port
+      ibm.power_aix.nslookup:
+        name: "{{ lookup_name }}"
+        query_type: SOA
+        server: "{{ name_server }}"
+        port: 53
+        recurse: false
+      register: soa_result
+
+    - name: Display the SOA lookup output
+      ansible.builtin.debug:
+        var: soa_result.stdout_lines
+
+    - name: Look up a host with debugging enabled
+      ibm.power_aix.nslookup:
+        name: "{{ lookup_name }}"
+        debug: true
+      register: debug_result
+
+    - name: Display the debug-enabled lookup output
+      ansible.builtin.debug:
+        var: debug_result.stdout_lines
