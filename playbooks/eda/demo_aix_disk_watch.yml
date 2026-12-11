@@ -1,0 +1,70 @@
+- name: Monitor AIX disk I/O
+  hosts: localhost
+  sources:
+    - ibm.power_aix.aix_disk_watch:
+        hosts:
+          - host: x.x.x.x
+            username: "root"
+            key_path: <key_path>
+            timeout: 15
+        # interval: 30
+        interval: 5
+        emit_only_above: false
+        tps_threshold: 100.0
+        # emit_only_above: true
+        disks:
+          - hdisk0
+          - hdisk1
+
+  rules:
+    # CRITICAL: TPS threshold crossed and the disk is busy 90% of the time or more.
+    - name: Critical disk I/O
+      condition: >
+        event.disk is defined and
+        event.crossed == true and
+        event.disk.tm_act >= 90
+      throttle:
+        # once_within: 5 minutes
+        once_within: 10 seconds
+        group_by_attributes:
+          - event.host
+          - event.disk.name
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              CRITICAL: Disk {{ event.disk.name }} on {{ event.host }} is saturated
+              Busy: {{ event.disk.tm_act }}%
+              TPS: {{ event.disk.tps }} (threshold {{ event.tps_threshold }})
+              Read: {{ event.disk.kbps_read }} KB/s  Write: {{ event.disk.kbps_write }} KB/s
+
+    # WARNING: TPS threshold crossed but the disk is below 90% busy.
+    - name: Warning disk I/O
+      condition: >
+        event.disk is defined and
+        event.crossed == true and
+        event.disk.tm_act < 90
+      throttle:
+        # once_within: 5 minutes
+        once_within: 10 seconds
+        group_by_attributes:
+          - event.host
+          - event.disk.name
+      actions:
+        - debug:
+            msg: |
+              WARNING: High I/O on disk {{ event.disk.name }} on {{ event.host }}
+              Busy: {{ event.disk.tm_act }}%
+              TPS: {{ event.disk.tps }} (threshold {{ event.tps_threshold }})
+              Read: {{ event.disk.kbps_read }} KB/s  Write: {{ event.disk.kbps_write }} KB/s
+
+    - name: Alert on disk watch errors
+      condition: event.error is defined
+      throttle:
+        once_within: 5 minutes
+        group_by_attributes:
+          - event.host
+      actions:
+        - debug:
+            msg: "ERROR from {{ event.host }}: {{ event.error }}"
