@@ -3,9 +3,9 @@
   sources:
     - ibm.power_aix.aix_disk_watch:
         hosts:
-          - host: 10.32.148.135
+          - host: x.x.x.x
             username: "root"
-            key_path: ~/.ssh/id_ed25519
+            key_path: <key_path>
             timeout: 15
         # interval: 30
         interval: 5
