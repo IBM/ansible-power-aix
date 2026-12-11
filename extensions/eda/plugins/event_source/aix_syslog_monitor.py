@@ -52,99 +52,87 @@ description:
   - Handles log rotation automatically — resets offset when file shrinks.
   - Emits error events on connection or command failures.
 version_added: "2.2.0"
-author:
-  - AIX Development Team (@vivekpandeyibm)
-notes:
-  - "Requires SSH access from the rulebook runner to the target AIX hosts."
-  - "Uses Paramiko for SSH — install it in the runner environment."
-  - "The syslogd daemon must be running and configured to write to log_path."
-  - "Configure /etc/syslog.conf with *.info to capture all meaningful events."
-  - "Offset state is in-memory only — restarting ansible-rulebook resets it."
 requirements:
   - "python >= 3.9"
   - "ansible-rulebook"
   - "paramiko"
+author:
+  - AIX Development Team (@vivekpandeyibm)
+notes:
+  - "The rulebook runner must be able to connect over SSH to the monitored AIX hosts."
+  - "The SSH connections use Paramiko, which must be installed in the runner environment."
+  - "The syslogd daemon must be running and configured to write to log_path."
+  - "Configure /etc/syslog.conf with *.info to capture all meaningful events."
+  - "Offset state is in-memory only — restarting ansible-rulebook resets it."
 options:
   hosts:
-    description: List of AIX hosts to monitor. Each entry needs at least C(host).
-    required: true
     type: list
     elements: dict
+    required: true
+    description: List of AIX hosts to monitor. Each entry needs at least C(host).
     suboptions:
       host:
-        description: AIX hostname or IP address.
-        required: true
         type: str
+        required: true
+        description: AIX hostname or IP address.
       username:
-        description: SSH login username.
-        required: false
         type: str
         default: root
+        description: SSH login username.
       port:
-        description: SSH port number.
-        required: false
         type: int
         default: 22
+        description: SSH port number.
       key_path:
+        type: str
         description: Path to the SSH private key file on the runner.
-        required: false
-        type: str
       password:
-        description: SSH password. Used only when no key is provided.
-        required: false
         type: str
+        description: SSH password. Used only when no key is provided.
       timeout:
-        description: SSH connection timeout in seconds.
-        required: false
         type: int
         default: 10
+        description: SSH connection timeout in seconds.
       known_hosts_file:
+        type: str
+        default: "~/.ssh/known_hosts"
         description:
           - Path to the SSH known_hosts file used to verify the remote host key.
           - Defaults to C(~/.ssh/known_hosts).
           - Use C(ssh-keyscan <host> >> ~/.ssh/known_hosts) to add a host.
-        required: false
-        type: str
-        default: "~/.ssh/known_hosts"
   interval:
-    description: How often to poll the syslog file, in seconds.
-    required: false
     type: int
     default: 30
+    description: How often to poll the syslog file, in seconds.
   log_path:
-    description: Full path to the syslog file on the remote AIX host.
-    required: false
     type: str
     default: /var/adm/syslog/syslog.log
+    description: Full path to the syslog file on the remote AIX host.
   min_severity:
+    type: str
+    choices: [info, warning, error, critical]
     description:
       - Drop events below this severity level before they reach EDA rules.
       - Order is info < warning < error < critical.
       - Example C(warning) drops all info events.
-    required: false
-    type: str
-    choices: [info, warning, error, critical]
   include_facilities:
+    type: list
+    elements: str
     description:
       - Only emit events whose facility is in this list.
       - Example C(['auth', 'kern']) passes only authentication and kernel messages.
-    required: false
+  exclude_facilities:
     type: list
     elements: str
-  exclude_facilities:
     description:
       - Drop events whose facility is in this list.
       - Example C(['aso', 'caa']) suppresses ASO and CAA noise.
-    required: false
-    type: list
-    elements: str
   emit_initial:
+    type: bool
+    default: false
     description:
       - If C(true), emit all existing syslog lines as events on first startup.
       - If C(false), set the offset watermark silently and only emit new lines.
-    required: false
-    type: bool
-    default: false
 """
 
 EXAMPLES = r"""
@@ -217,9 +205,9 @@ aix_syslog:
       description: UTC ISO 8601 time when this event was emitted by the plugin.
       type: str
 error:
-  description: SSH or command failure message. Only present when monitoring fails.
   type: str
   returned: on error
+  description: SSH or command failure message. Only present when monitoring fails.
 """
 
 
@@ -433,12 +421,13 @@ def load_ssh_key(key_path: str | None) -> paramiko.PKey | None:
     """
     if not key_path:
         return None
+    key_errors = (paramiko.SSHException, OSError)
     try:
         return paramiko.RSAKey.from_private_key_file(key_path)
-    except (paramiko.SSHException, OSError):
+    except key_errors:
         try:
             return paramiko.ECDSAKey.from_private_key_file(key_path)
-        except (paramiko.SSHException, OSError):
+        except key_errors:
             return None
 
 
@@ -448,31 +437,29 @@ def create_ssh_client(host_info: dict[str, Any]) -> paramiko.SSHClient:
     Prefers key-based auth. Falls back to password if no key is provided.
     Raises OSError or paramiko.SSHException on failure — callers catch these.
     """
+    private_key = load_ssh_key(host_info.get("key_path"))
+    known_hosts_path = Path(host_info.get("known_hosts_file", "~/.ssh/known_hosts")).expanduser()
+
     client = paramiko.SSHClient()
-    known_hosts = host_info.get("known_hosts_file", "~/.ssh/known_hosts")
-    expanded = Path(known_hosts).expanduser()
-    if expanded.exists():
-        client.load_host_keys(str(expanded))
+    if known_hosts_path.exists():
+        client.load_host_keys(str(known_hosts_path))
     else:
         _logger.warning(
-            "known_hosts file not found at '%s'. "
-            "All connections will be rejected. "
-            "Run: ssh-keyscan %s >> %s",
-            expanded, host_info["host"], expanded,
+            "known_hosts file not found at '%s'. All connections will be rejected. Run: ssh-keyscan %s >> %s",
+            known_hosts_path, host_info["host"], known_hosts_path,
         )
     client.set_missing_host_key_policy(paramiko.RejectPolicy())
 
-    private_key = load_ssh_key(host_info.get("key_path"))
-
+    # Keyword arguments: the order does not matter for paramiko
     client.connect(
-        hostname=host_info["host"],
-        port=int(host_info.get("port", 22)),
-        username=host_info.get("username", "root"),
-        password=host_info.get("password") if not private_key else None,
-        pkey=private_key,
-        look_for_keys=False,
-        allow_agent=True,
         timeout=int(host_info.get("timeout", 10)),
+        allow_agent=True,
+        look_for_keys=False,
+        pkey=private_key,
+        password=host_info.get("password") if not private_key else None,
+        username=host_info.get("username", "root"),
+        port=int(host_info.get("port", 22)),
+        hostname=host_info["host"],
     )
     return client
 
@@ -483,13 +470,8 @@ def create_error_event(hostname: str, error_message: str) -> dict[str, Any]:
     Emitted to the EDA queue so rules can detect when a host is unreachable.
     Match with:  condition: event.severity == "error" and event.source == "aix_syslog_monitor"
     """
-    return {
-        "timestamp": get_current_timestamp(),
-        "host": hostname,
-        "error": error_message,
-        "source": "aix_syslog_monitor",
-        "severity": "error",
-    }
+    return {"timestamp": get_current_timestamp(), "host": hostname, "error": error_message,
+            "source": "aix_syslog_monitor", "severity": "error"}
 
 
 # =============================================================================
@@ -693,10 +675,10 @@ async def initial_scan(
 
         ssh_client.close()
 
-    except (OSError, paramiko.SSHException) as e:
+    except (OSError, paramiko.SSHException) as err:
         # SSH failed — tell EDA so a rule can alert on it
         _logger.exception("SSH connection failed for host '%s'", hostname)
-        await event_queue.put(create_error_event(hostname, f"Initial connection failed: {e!s}"))
+        await event_queue.put(create_error_event(hostname, f"Initial connection failed: {err!s}"))
         # Start from 0 so the first successful poll reads the whole file
         syslog_states[hostname] = {"last_offset": 0}
 
@@ -752,10 +734,10 @@ async def monitor_host(
 
         ssh_client.close()
 
-    except (OSError, paramiko.SSHException) as e:
+    except (OSError, paramiko.SSHException) as err:
         # SSH failed mid-monitoring — tell EDA so a rule can alert
         _logger.exception("SSH connection failed for host '%s'", hostname)
-        await event_queue.put(create_error_event(hostname, str(e)))
+        await event_queue.put(create_error_event(hostname, str(err)))
 
 
 # =============================================================================
