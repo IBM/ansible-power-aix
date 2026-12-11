@@ -1,0 +1,401 @@
+# Copyright (c) IBM Corporation 2020
+---
+# Tasks to generate the AIX_VPN XML configuration file from user-supplied
+# variables.  Runs before bringup.yml so ipsec_config_file is present on
+# the host when ikedb -p is called.
+#
+# Loops over ipsec_ike_tunnels iterate over indexes and read the entry from
+# task vars, so preshared_key values never appear in the task output.
+
+- name: Validate ipsec_ike_tunnels is defined and non-empty
+  ansible.builtin.assert:
+    that:
+      - ipsec_ike_tunnels is defined
+      - ipsec_ike_tunnels | length > 0
+    fail_msg: >-
+      ipsec_ike_tunnels must be defined and contain at least one IKE tunnel.
+      Set ipsec_generate_config: false to skip XML generation and supply
+      ipsec_config_file manually instead.
+    success_msg: "ipsec_ike_tunnels validated: {{ ipsec_ike_tunnels | length }} IKE tunnel(s)"
+
+- name: Validate ipsec_data_tunnels is defined and non-empty
+  ansible.builtin.assert:
+    that:
+      - ipsec_data_tunnels is defined
+      - ipsec_data_tunnels | length > 0
+    fail_msg: >-
+      ipsec_data_tunnels must be defined and contain at least one IPSec data tunnel.
+      Set ipsec_generate_config: false to skip XML generation and supply
+      ipsec_config_file manually instead.
+    success_msg: "ipsec_data_tunnels validated: {{ ipsec_data_tunnels | length }} data tunnel(s)"
+
+- name: Validate ipsec_ike_groups entries
+  ansible.builtin.assert:
+    that:
+      - item.name is defined
+      - item.ids is defined and item.ids | length > 0
+      - ipsec_bad_ids | length == 0
+    fail_msg: >-
+      IKE group '{{ item.name | default(loop_index) }}' is invalid. Required: name, ids.
+      Each id needs type (one of {{ ipsec_group_id_types | join(', ') }}) and value,
+      plus prefix_length for a subnet and value_to for a range.
+      Invalid ids: [{{ ipsec_bad_ids }}].
+    success_msg: "IKE group '{{ item.name | default(loop_index) }}' validated"
+  vars:
+    ipsec_bad_ids: >-
+      {%- set bad = [] -%}
+      {%- for i in item.ids | default([]) -%}
+      {%- if i.type | default('') not in ipsec_group_id_types or i.value is not defined
+          or ('subnet' in i.type and i.prefix_length is not defined)
+          or ('range' in i.type and i.value_to is not defined) -%}
+      {%- set _ = bad.append(i.value | default(loop.index0)) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ bad | join(', ') }}
+  loop: "{{ ipsec_ike_groups }}"
+  loop_control:
+    loop_var: item
+    index_var: loop_index
+    label: "{{ item.name | default(loop_index) }}"
+
+- name: Validate ipsec_proposals entries
+  ansible.builtin.assert:
+    that:
+      - item.name is defined
+      - item.protocols is defined and item.protocols | length > 0
+      - ipsec_bad_values | length == 0
+    fail_msg: >-
+      IPSec proposal '{{ item.name | default(loop_index) }}' is invalid. Required: name,
+      protocols, and protocol (esp or ah) on each entry of protocols.
+      Invalid values: [{{ ipsec_bad_values }}].
+    success_msg: "IPSec proposal '{{ item.name | default(loop_index) }}' validated"
+  vars:
+    ipsec_bad_values: >-
+      {%- set bad = [] -%}
+      {%- for p in item.protocols | default([]) -%}
+      {%- if p.protocol | default('') not in ['esp', 'ah'] -%}
+      {%- set _ = bad.append('protocol=' ~ p.protocol | default('')) -%}
+      {%- endif -%}
+      {%- for k, allowed in ipsec_proposal_choices.items() if k in p and (p[k] | string) not in allowed -%}
+      {%- set _ = bad.append(k ~ '=' ~ p[k]) -%}
+      {%- endfor -%}
+      {%- if p.protocol | default('') == 'esp' and p.esp_encryption | default('') == 'ESP_NULL'
+          and p.esp_authentication | default('NONE') == 'NONE' -%}
+      {%- set _ = bad.append('ESP_NULL needs esp_authentication') -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ bad | join(', ') }}
+  loop: "{{ ipsec_proposals }}"
+  loop_control:
+    loop_var: item
+    index_var: loop_index
+    label: "{{ item.name | default(loop_index) }}"
+
+- name: Validate required fields on each IKE tunnel entry
+  ansible.builtin.assert:
+    that:
+      - ipsec_kt.name is defined
+      - ipsec_kt.protection_ref is defined
+      - ipsec_kt.local_ip is defined
+      - ipsec_kt.remote_ip is defined or ipsec_remote_type == 'ike_group'
+      - ('Preshared_key' not in ipsec_auths) or (ipsec_kt.preshared_key is defined)
+      - ('Preshared_key' not in ipsec_auths) or (ipsec_kt.remote_ip is defined) or (ipsec_kt.preshared_key_ids is defined)
+    fail_msg: >-
+      IKE tunnel entry '{{ ipsec_kt.name | default(ipsec_idx) }}' is missing required field(s).
+      Required: name, protection_ref, local_ip, and remote_ip (unless remote_id_type is
+      ike_group). Also required with Preshared_key authentication: preshared_key, and
+      preshared_key_ids when there is no remote_ip.
+    success_msg: "IKE tunnel '{{ ipsec_kt.name | default(ipsec_idx) }}' fields validated"
+  vars:
+    ipsec_kt: "{{ ipsec_ike_tunnels[ipsec_idx] }}"
+    ipsec_remote_type: "{{ ipsec_kt.remote_id_type | default('ipv4') }}"
+    ipsec_auths: "{{ ipsec_kt.ike_transforms | default([ipsec_kt]) | map(attribute='auth_method', default='Preshared_key') | list }}"
+  loop: "{{ range(ipsec_ike_tunnels | length) | list }}"
+  loop_control:
+    loop_var: ipsec_idx
+    label: "{{ ipsec_kt.name | default(ipsec_idx) }}"
+
+- name: Validate IKE tunnel values
+  ansible.builtin.assert:
+    that:
+      - ipsec_bad_values | length == 0
+      - ipsec_local_type not in ['fqdn', 'user_fqdn', 'asn1_dn', 'keyid'] or ipsec_kt['local_' ~ ipsec_local_type] is defined
+      - ipsec_remote_type not in ['fqdn', 'user_fqdn', 'asn1_dn', 'keyid', 'ike_group'] or ipsec_kt['remote_' ~ ipsec_remote_type] is defined
+      - "'subnet' not in ipsec_local_type or ipsec_kt.local_prefix_length is defined"
+      - "'subnet' not in ipsec_remote_type or ipsec_kt.remote_prefix_length is defined"
+      - ipsec_remote_type != 'ike_group' or ipsec_kt.remote_ike_group | default('') in ipsec_gen_group_names
+      - ipsec_kt.ike_transforms is not defined or ipsec_kt.ike_transforms | length > 0
+      - ipsec_kt.ike_transforms is not defined or ipsec_transform_keys_on_tunnel | length == 0
+      - ipsec_bad_allowed_types | length == 0
+      - ipsec_bad_psk_ids | length == 0
+    fail_msg: >-
+      IKE tunnel '{{ ipsec_kt.name }}' has invalid settings.
+      Invalid values: [{{ ipsec_bad_values }}]; quote Yes and No so YAML keeps them as text.
+      Identity type fqdn, user_fqdn, asn1_dn or keyid needs the matching
+      local_/remote_ value, ipv4_subnet and ipv6_subnet need local_/remote_prefix_length,
+      and ike_group needs remote_ike_group naming an entry of ipsec_ike_groups.
+      With ike_transforms set, move [{{ ipsec_transform_keys_on_tunnel | join(', ') }}] into its entries.
+      Invalid ike_ipsec_default_allowed_types: [{{ ipsec_bad_allowed_types | join(', ') }}].
+      Invalid preshared_key_ids entries: [{{ ipsec_bad_psk_ids }}].
+    success_msg: "IKE tunnel '{{ ipsec_kt.name }}' values validated"
+  vars:
+    ipsec_kt: "{{ ipsec_ike_tunnels[ipsec_idx] }}"
+    ipsec_local_type: "{{ ipsec_kt.local_id_type | default('ipv4') }}"
+    ipsec_remote_type: "{{ ipsec_kt.remote_id_type | default('ipv4') }}"
+    ipsec_transform_keys_on_tunnel: "{{ ipsec_ike_transform_keys | select('in', ipsec_kt) | list }}"
+    ipsec_bad_allowed_types: >-
+      {{ ([ipsec_kt.ike_ipsec_default_allowed_types | default([])] | flatten | join(' ')).split()
+         | reject('in', ipsec_default_allowed_types) | list }}
+    ipsec_bad_values: >-
+      {%- set bad = [] -%}
+      {%- for scope in [ipsec_kt] + ipsec_kt.ike_transforms | default([]) -%}
+      {%- for k, allowed in ipsec_ike_choices.items() if k in scope and (scope[k] | string) not in allowed -%}
+      {%- set _ = bad.append(k ~ '=' ~ scope[k]) -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ bad | join(', ') }}
+    ipsec_bad_psk_ids: >-
+      {%- set bad = [] -%}
+      {%- for i in ipsec_kt.preshared_key_ids | default([]) -%}
+      {%- if i.type | default('') not in ipsec_ike_id_types or i.value is not defined
+          or ('subnet' in i.type and i.prefix_length is not defined) -%}
+      {%- set _ = bad.append(i.value | default(loop.index0)) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ bad | join(', ') }}
+  loop: "{{ range(ipsec_ike_tunnels | length) | list }}"
+  loop_control:
+    loop_var: ipsec_idx
+    label: "{{ ipsec_kt.name }}"
+
+- name: Validate ike_xcng_mode is Main or Aggressive only with IKEv1
+  ansible.builtin.assert:
+    that:
+      # Same default as the template (IKEv1); string cast so ike_version: 2 (int) is caught.
+      - ipsec_kt.ike_xcng_mode | default('None') == 'None' or (ipsec_kt.ike_version | default('1') | string) != '2'
+    fail_msg: >-
+      IKE tunnel '{{ ipsec_kt.name }}': ike_xcng_mode {{ ipsec_kt.ike_xcng_mode | default('') }}
+      is an IKEv1 exchange mode but ike_version is '2'. Remove ike_xcng_mode, set it to
+      None, or set ike_version: '1'.
+    success_msg: "IKE tunnel '{{ ipsec_kt.name }}' ike_xcng_mode/version combination validated"
+  vars:
+    ipsec_kt: "{{ ipsec_ike_tunnels[ipsec_idx] }}"
+  loop: "{{ range(ipsec_ike_tunnels | length) | list }}"
+  loop_control:
+    loop_var: ipsec_idx
+    label: "{{ ipsec_kt.name }}"
+
+- name: Validate required fields on each IPSec data tunnel entry
+  ansible.builtin.assert:
+    that:
+      - item.name is defined
+      - item.ike_tunnel_ref is defined
+      - item.protection_ref is defined
+      - item.proposal_ref is defined
+      - item.local_ip is defined
+      - item.remote_ip is defined or item.remote_id_type | default('') == 'ike_group'
+    fail_msg: >-
+      IPSec data tunnel entry '{{ item.name | default(loop_index) }}' is missing required field(s).
+      Required: name, ike_tunnel_ref, protection_ref, proposal_ref, local_ip, and remote_ip
+      (unless remote_id_type is ike_group).
+    success_msg: "Data tunnel '{{ item.name | default(loop_index) }}' fields validated"
+  loop: "{{ ipsec_data_tunnels }}"
+  loop_control:
+    loop_var: item
+    index_var: loop_index
+    label: "{{ item.name | default(loop_index) }}"
+
+- name: Validate IPSec data tunnel values
+  ansible.builtin.assert:
+    that:
+      - ipsec_bad_values | length == 0
+      - "'subnet' not in ipsec_local_type or item.local_prefix_length is defined"
+      - "'subnet' not in ipsec_remote_type or item.remote_prefix_length is defined"
+      - ipsec_remote_type != 'ike_group' or item.remote_ike_group | default('') in ipsec_gen_group_names
+      - ipsec_refs | reject('in', ipsec_gen_defined_proposals) | list | length == 0 or (item.proposal_ref is string and ipsec_refs | length == 1)
+      - ipsec_refs | select('in', ipsec_gen_defined_proposals) | list | length == 0 or ipsec_inline_keys | length == 0
+    fail_msg: >-
+      Data tunnel '{{ item.name }}' has invalid settings.
+      Invalid values: [{{ ipsec_bad_values }}]; quote Yes and No so YAML keeps them as text.
+      ipv4_subnet and ipv6_subnet need local_/remote_prefix_length, and ike_group needs
+      remote_ike_group naming an entry of ipsec_ike_groups.
+      A proposal_ref with several names may only use names from ipsec_proposals, and a
+      tunnel using ipsec_proposals must not also set [{{ ipsec_inline_keys | join(', ') }}].
+    success_msg: "Data tunnel '{{ item.name }}' values validated"
+  vars:
+    ipsec_local_type: "{{ item.local_id_type | default('ipv4_range') }}"
+    ipsec_remote_type: "{{ item.remote_id_type | default('ipv4_range') }}"
+    ipsec_refs: "{{ ([item.proposal_ref] | flatten | join(' ')).split() }}"
+    ipsec_inline_keys: "{{ ipsec_proposal_keys | select('in', item) | list }}"
+    ipsec_bad_values: >-
+      {%- set bad = [] -%}
+      {%- for k, allowed in (ipsec_data_choices | combine(ipsec_proposal_choices)).items() if k in item and (item[k] | string) not in allowed -%}
+      {%- set _ = bad.append(k ~ '=' ~ item[k]) -%}
+      {%- endfor -%}
+      {%- for token in (item.ipsec_responder_dh_group | default('')).split() -%}
+      {%- if token not in ['NO_PFS'] + ipsec_dh_groups | map('regex_replace', '^', 'GROUP_') | list -%}
+      {%- set _ = bad.append('ipsec_responder_dh_group=' ~ token) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- if item.proposal_protocol | default('esp') in ['esp', 'ah_esp'] and item.esp_encryption | default('') == 'ESP_NULL'
+          and item.esp_authentication | default('NONE') == 'NONE' -%}
+      {%- set _ = bad.append('ESP_NULL needs esp_authentication') -%}
+      {%- endif -%}
+      {{ bad | join(', ') }}
+  loop: "{{ ipsec_data_tunnels }}"
+  loop_control:
+    loop_var: item
+    label: "{{ item.name }}"
+
+# Tunnel, protection, proposal and group names are XML IDs: the DTD needs them
+# unique across all of these and limits the characters they can use.
+- name: Validate names used in the XML file
+  ansible.builtin.assert:
+    that:
+      - ipsec_gen_xml_ids | unique | length == ipsec_gen_xml_ids | length
+      - ipsec_gen_xml_ids | reject('match', '^[A-Za-z_:][A-Za-z0-9._:-]*$') | list | length == 0
+    fail_msg: >-
+      Tunnel, protection, proposal and group names must all differ from each other,
+      and must start with a letter, _ or : and contain only letters, digits and . _ : -
+      (no spaces). Used more than once: [{{ ipsec_duplicate_ids }}].
+      Not valid: [{{ ipsec_gen_xml_ids | reject('match', '^[A-Za-z_:][A-Za-z0-9._:-]*$') | join(', ') }}].
+    success_msg: "XML names validated"
+  vars:
+    ipsec_duplicate_ids: >-
+      {%- set dup = [] -%}
+      {%- for n in ipsec_gen_xml_ids | unique if ipsec_gen_xml_ids | select('equalto', n) | list | length > 1 -%}
+      {%- set _ = dup.append(n) -%}
+      {%- endfor -%}
+      {{ dup | join(', ') }}
+
+- name: Validate each data tunnel ike_tunnel_ref points to a defined IKE tunnel
+  ansible.builtin.assert:
+    that:
+      - item.ike_tunnel_ref in (ipsec_ike_tunnels | map(attribute='name') | list)
+    fail_msg: >-
+      Data tunnel '{{ item.name }}' references IKE tunnel '{{ item.ike_tunnel_ref }}'
+      which is not defined in ipsec_ike_tunnels.
+    success_msg: "Data tunnel '{{ item.name }}' IKE reference validated"
+  loop: "{{ ipsec_data_tunnels }}"
+  loop_control:
+    loop_var: item
+    label: "{{ item.name }}"
+
+- name: Validate each ike_ipsec_default_protection_ref points to a data tunnel protection
+  ansible.builtin.assert:
+    that:
+      - ipsec_kt.ike_ipsec_default_protection_ref | default(ipsec_gen_data_protections[0]) in ipsec_gen_data_protections
+    fail_msg: >-
+      IKE tunnel '{{ ipsec_kt.name }}': ike_ipsec_default_protection_ref must be a
+      protection_ref used in ipsec_data_tunnels ({{ ipsec_gen_data_protections | join(', ') }}).
+    success_msg: "IKE tunnel '{{ ipsec_kt.name }}' default protection validated"
+  vars:
+    ipsec_kt: "{{ ipsec_ike_tunnels[ipsec_idx] }}"
+  loop: "{{ range(ipsec_ike_tunnels | length) | list }}"
+  loop_control:
+    loop_var: ipsec_idx
+    label: "{{ ipsec_kt.name }}"
+
+# Entries that share a protection_ref / proposal_ref produce a single XML
+# block built from the first such entry. Fail instead of silently dropping a
+# different value set on a later entry.
+- name: Validate IKE tunnels sharing a protection_ref use the same IKE protection settings
+  ansible.builtin.assert:
+    that:
+      - ipsec_conflicts | length == 0
+    fail_msg: >-
+      IKE tunnel '{{ ipsec_kt.name }}' shares protection_ref '{{ ipsec_kt.protection_ref }}' with
+      IKE tunnel '{{ ipsec_first.name }}' but sets different value(s) for: {{ ipsec_conflicts }}.
+      Only the settings of '{{ ipsec_first.name }}' are written to the IKEProtection block;
+      use the same values or a different protection_ref.
+    success_msg: "IKE tunnel '{{ ipsec_kt.name }}' protection settings validated"
+  vars:
+    ipsec_kt: "{{ ipsec_ike_tunnels[ipsec_idx] }}"
+    ipsec_first: "{{ ipsec_ike_tunnels | selectattr('protection_ref', 'equalto', ipsec_kt.protection_ref) | first }}"
+    ipsec_conflicts: >-
+      {%- set bad = [] -%}
+      {%- for k in ipsec_ike_protection_keys if k in ipsec_kt -%}
+      {%- if k not in ipsec_first or (ipsec_kt[k] | string) != (ipsec_first[k] | string) -%}
+      {%- set _ = bad.append(k) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ bad | join(', ') }}
+  loop: "{{ range(ipsec_ike_tunnels | length) | list }}"
+  loop_control:
+    loop_var: ipsec_idx
+    label: "{{ ipsec_kt.name }}"
+
+- name: Validate data tunnels sharing a protection_ref or proposal_ref use the same settings
+  ansible.builtin.assert:
+    that:
+      - ipsec_prot_conflicts | length == 0
+      - ipsec_prop_conflicts | length == 0
+    fail_msg: >-
+      Data tunnel '{{ item.name }}' sets values that differ from the first data tunnel
+      using the same reference, and would be ignored.
+      protection_ref '{{ item.protection_ref }}' (first: '{{ ipsec_prot_first.name }}'):
+      [{{ ipsec_prot_conflicts }}].
+      proposal_ref '{{ item.proposal_ref }}' (first: '{{ ipsec_prop_first.name }}'):
+      [{{ ipsec_prop_conflicts }}].
+      Use the same values, omit them on later tunnels, or use a different reference.
+    success_msg: "Data tunnel '{{ item.name }}' shared settings validated"
+  vars:
+    ipsec_prot_first: "{{ ipsec_data_tunnels | selectattr('protection_ref', 'equalto', item.protection_ref) | first }}"
+    ipsec_prop_first: "{{ ipsec_data_tunnels | selectattr('proposal_ref', 'equalto', item.proposal_ref) | first }}"
+    ipsec_prot_conflicts: >-
+      {%- set bad = [] -%}
+      {%- for k in ipsec_protection_keys if k in item -%}
+      {%- if k not in ipsec_prot_first or (item[k] | string) != (ipsec_prot_first[k] | string) -%}
+      {%- set _ = bad.append(k) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ bad | join(', ') }}
+    ipsec_prop_conflicts: >-
+      {%- set bad = [] -%}
+      {%- for k in ipsec_proposal_keys if k in item -%}
+      {%- if k not in ipsec_prop_first or (item[k] | string) != (ipsec_prop_first[k] | string) -%}
+      {%- set _ = bad.append(k) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ bad | join(', ') }}
+  loop: "{{ ipsec_data_tunnels }}"
+  loop_control:
+    loop_var: item
+    label: "{{ item.name }}"
+
+- name: Check whether the destination directory exists
+  ansible.builtin.stat:
+    path: "{{ ipsec_config_file | dirname }}"
+  register: ipsec_config_dir_stat
+  # dirname of a bare filename (e.g. "tunnel.xml") returns "." which is
+  # always present.
+  when: ipsec_config_file | dirname not in ['.', '']
+
+# Only create the directory when it is missing; never change ownership or
+# mode of an existing directory (e.g. /etc or /tmp).
+- name: Create destination directory
+  ansible.builtin.file:
+    path: "{{ ipsec_config_file | dirname }}"
+    state: directory
+    owner: root
+    group: system
+    mode: '0700'
+  when:
+    - ipsec_config_file | dirname not in ['.', '']
+    - not ipsec_config_dir_stat.stat.exists
+
+- name: Generate IPsec XML configuration file
+  ansible.builtin.template:
+    src: ipsec_config.xml.j2
+    dest: "{{ ipsec_config_file }}"
+    owner: root
+    group: system
+    mode: '0600'
+  # The file contains preshared keys; never show it in --diff output.
+  diff: false
+  register: ipsec_config_generated
+
+- name: Display generated configuration path
+  ansible.builtin.debug:
+    msg: "IPsec XML configuration written to {{ ipsec_config_file }}"
+  when: ipsec_config_generated.changed  # noqa no-handler

@@ -2,12 +2,74 @@
 # Playbook to setup IPsec tunnel between two AIX machines
 # This playbook brings up IPsec tunnel on both endpoints
 
-- name: Setup IPsec tunnel between machine a and b
+# - name: Setup IPsec tunnel between machine a and b
+#   hosts: machine_a, machine_b
+#   gather_facts: false
+#   vars:
+#     ipsec_action: "up"
+#     # ipsec_config_file: "/tmp/ipsec/ipsec.xml"
+#     # ipsec_config_file: "/host_to_host_ikev2-rtc05.xml"
+#     ipsec_config_file: "/ipsec_config_test/basic_config.xml"
+
+#   tasks:
+#     - name: Include IPsec role
+#       ansible.builtin.include_role:
+#         name: ibm.power_aix.ipsec
+
+# Same as above, but the role generates the XML configuration from the
+# variables below (ipsec_generate_config: true) before bringing the tunnel up.
+# Each host writes the file from its own side, so local and remote addresses
+# are swapped between machine a and b. Run one of the two bring-up plays at a
+# time: the role does not activate a new tunnel while one is already active.
+- name: Generate IPsec configuration and setup tunnel between machine a and b
   hosts: machine_a, machine_b
   gather_facts: false
   vars:
     ipsec_action: "up"
-    ipsec_config_file: "/tmp/ipsec/ipsec.xml"
+    ipsec_generate_config: true
+    ipsec_config_file: "/ipsec_config_test/generated_config.xml"
+
+    ipsec_machine_a_ip: "test_machine1"
+    ipsec_machine_b_ip: "test_machine2"
+    ipsec_local_ip: "{{ ipsec_machine_a_ip if inventory_hostname in groups['machine_a'] else ipsec_machine_b_ip }}"
+    ipsec_peer_ip: "{{ ipsec_machine_b_ip if inventory_hostname in groups['machine_a'] else ipsec_machine_a_ip }}"
+
+    # Basic host-to-host configuration:
+    # IKEv2 with a Hex preshared key, ESP AES128-GCM in Transport mode.
+    ipsec_ike_tunnels:
+      - name: "Key_Tunnel"
+        protection_ref: "ike_aes192_sha"
+        local_ip: "{{ ipsec_local_ip }}"
+        remote_ip: "{{ ipsec_peer_ip }}"
+        auth_method: "Preshared_key"
+        preshared_key: "3132333435363738"
+        preshared_key_format: "Hex"
+        ike_version: "2"
+        # The reference file (machine b's side) uses Responder; machine a uses
+        # Both so that one side can start the tunnel.
+        ike_role: "{{ 'Responder' if inventory_hostname in groups['machine_b'] else 'Both' }}"
+        ike_key_overlap: "1"
+        ike_encryption: "AES-CBC-256"
+        ike_hash: "AES_XCBC"
+        ike_dh_group: "2"
+        ike_prf: "PRF_HMAC_MD5"
+        ike_key_refresh_minutes: "1"
+        make_rule_with_optional_ip: "Yes"
+
+    ipsec_data_tunnels:
+      - name: "Data_Tunnel"
+        ike_tunnel_ref: "Key_Tunnel"
+        protection_ref: "IPsec_no_pfs"
+        proposal_ref: "IPsec_aes128_sha"
+        local_ip: "{{ ipsec_local_ip }}"
+        remote_ip: "{{ ipsec_peer_ip }}"
+        ipsec_key_overlap: "1"
+        proposal_protocol: "esp"
+        esp_encryption: "ESP_AES128_GCM_16"
+        esp_authentication: "NONE"
+        encapsulation_mode: "Transport"
+        extended_seq_num: "0"
+        key_refresh_minutes: "1"
 
   tasks:
     - name: Include IPsec role

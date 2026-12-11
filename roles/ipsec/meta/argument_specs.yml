@@ -36,3 +36,73 @@ argument_specs:
         default: 5
         description: >
           Wait time in seconds after activating the tunnel before proceeding.
+      ipsec_generate_config:
+        type: "bool"
+        required: false
+        default: false
+        description: >
+          When true, the role generates the AIX_VPN XML configuration file from
+          ipsec_ike_tunnels and ipsec_data_tunnels and writes it to ipsec_config_file
+          before bringing up the tunnel. Set to false to supply a pre-built XML file
+          at ipsec_config_file (no generation performed).
+      ipsec_ike_tunnels:
+        type: "list"
+        elements: "dict"
+        required: false
+        default: []
+        description: >
+          List of IKE (Phase 1) tunnel definitions. Required when ipsec_generate_config
+          is true. Each dict must contain: name, protection_ref, local_ip, and remote_ip
+          (unless remote_id_type is ike_group).
+          Optional keys: local_id_type, remote_id_type, local_fqdn, remote_fqdn,
+          local_asn1_dn, remote_asn1_dn, local_user_fqdn, remote_user_fqdn,
+          local_keyid, remote_keyid, local_prefix_length, remote_prefix_length,
+          remote_ike_group, local_id_include_ip, auth_method, preshared_key,
+          preshared_key_format, preshared_key_ids, ike_version, ike_role,
+          ike_key_overlap, ike_transforms, ike_encryption, ike_hash, ike_dh_group,
+          ike_prf, ike_key_refresh_minutes, ike_auto_start, make_rule_with_optional_ip,
+          ike_xcng_mode, ike_flags_use_crl, ike_responder_key_refresh_max_minutes,
+          ike_responder_key_refresh_min_minutes, ike_responder_key_refresh_max_kb,
+          ike_responder_key_refresh_min_kb, ike_ipsec_default_protection_ref,
+          ike_ipsec_default_allowed_types.
+      ipsec_data_tunnels:
+        type: "list"
+        elements: "dict"
+        required: false
+        default: []
+        description: >
+          List of IPSec (Phase 2) data tunnel definitions. Required when
+          ipsec_generate_config is true. Each dict must contain: name,
+          ike_tunnel_ref, protection_ref, proposal_ref, local_ip, and remote_ip
+          (unless remote_id_type is ike_group).
+          Optional keys: local_id_type, remote_id_type, local_ip_to, remote_ip_to,
+          local_prefix_length, remote_prefix_length, remote_ike_group,
+          local_port, local_end_port, local_protocol, remote_port, remote_end_port,
+          remote_protocol, auto_start, on_demand, ipsec_key_overlap, ipsec_role,
+          ipsec_initiator_dh_group, ipsec_responder_dh_group,
+          ipsec_flags_use_life_size, ipsec_flags_use_commit_bit,
+          ipsec_responder_key_refresh_max_minutes, ipsec_responder_key_refresh_min_minutes,
+          ipsec_responder_key_refresh_max_kb, ipsec_responder_key_refresh_min_kb,
+          proposal_protocol (esp|ah|ah_esp), esp_encryption, esp_authentication,
+          ah_authentication, encapsulation_mode, extended_seq_num,
+          key_refresh_minutes, key_refresh_kb.
+      ipsec_ike_groups:
+        type: "list"
+        elements: "dict"
+        required: false
+        default: []
+        description: >
+          List of IKEGroup definitions, used with remote_id_type ike_group. Each dict
+          must contain: name, ids. Each id must contain: type, value; plus prefix_length
+          for a subnet and value_to for a range. Optional id keys: ip, protocol, port.
+      ipsec_proposals:
+        type: "list"
+        elements: "dict"
+        required: false
+        default: []
+        description: >
+          List of IPSecProposal definitions. A data tunnel whose proposal_ref names an
+          entry here uses it. Each dict must contain: name, protocols. Each protocol must
+          contain: protocol (esp|ah). Optional protocol keys: esp_encryption,
+          esp_authentication, ah_authentication, encapsulation_mode, extended_seq_num,
+          key_refresh_minutes, key_refresh_kb.
