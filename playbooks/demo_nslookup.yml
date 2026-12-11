@@ -5,7 +5,7 @@
   vars:
     host_name: all
     lookup_name: ibm.com
-    name_server: 9.12.46.4
+    name_server: x.x.x.x
     reverse_ip: 8.8.8.8
 
   tasks:
