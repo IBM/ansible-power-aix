@@ -28,7 +28,10 @@ ifndef TEST
 	TEST = tests/unit/plugins/modules/*.py
 endif
 
-DEPRECATED = plugins/modules/_*.py
+# Deprecated modules, skipped by the lint and sanity targets. Deprecated
+# modules in a collection must not start with "_" (sanity:
+# collections-no-underscore-on-deprecation), so list them by name.
+DEPRECATED = plugins/modules/nim_upgradeios.py
 TEST_OMIT = $(DEPRECATED),tests/*
 
 ######################################################################################
