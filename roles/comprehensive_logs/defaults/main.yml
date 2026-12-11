@@ -1,0 +1,229 @@
+---
+############################################################
+# HOW TO USE THIS FILE
+# Every variable below is a user option of the role, with its default value.
+# Defaults have the lowest priority in Ansible: any value set by the user
+# (in the playbook 'vars:', in the inventory or with -e) replaces the value below.
+# With no variable set, the role collects 8 modules and copies one archive
+# to the controller node.
+############################################################
+
+############################################################
+# WHAT TO COLLECT
+############################################################
+
+# optional: modules used to collect the logs.
+# Each module writes its reports into its own sub-directory of the collection.
+# Supported values: errpt, vmstat, iostat, lparstat, netstat, ps, entstat, fcstat, traceroute
+# traceroute is not in the default list because it needs comprehensive_logs_traceroute_target_hosts.
+comprehensive_logs_modules_to_collect:
+  - errpt
+  - vmstat
+  - iostat
+  - lparstat
+  - netstat
+  - ps
+  - entstat
+  - fcstat
+
+############################################################
+# WHERE AND UNDER WHICH NAME
+############################################################
+
+# optional: base directory on the AIX target where the collection directory
+# and its archive are created. Must be an absolute path.
+# /var/tmp is used because /tmp is often small on AIX.
+comprehensive_logs_target_output_dir: /var/tmp/comprehensive_logs
+
+# optional: name of this collection.
+# It is used for the collection directory and for the archive:
+#   <comprehensive_logs_target_output_dir>/<comprehensive_logs_collection_name>.tar.gz
+# The archive is the idempotency key: when it already exists, nothing is collected again.
+# The default is <inventory_hostname>_<YYYYMMDD> (date of the controller node),
+# so the role collects at most once per host per day.
+# Only letters, digits, '_', '-' and '.' are allowed, because it is used as a file name.
+comprehensive_logs_collection_name: "{{ inventory_hostname }}_{{ now(fmt='%Y%m%d') }}"
+
+# optional: collect again even if the archive of this collection already exists.
+# The old archive is replaced by the new one.
+comprehensive_logs_force_collection: false
+
+# optional: minimum free space (in MB) needed in comprehensive_logs_target_output_dir.
+# The role fails before collecting anything when there is less free space.
+comprehensive_logs_min_free_space_mb: 100
+
+############################################################
+# SAMPLING
+# Used by the default reports of vmstat, iostat and lparstat.
+# Example: interval 2 and count 5 means 5 samples, 2 seconds apart (about 10 seconds per report).
+############################################################
+
+# optional: seconds between two samples.
+comprehensive_logs_sample_interval_seconds: 2
+
+# optional: number of samples in each sampling report.
+comprehensive_logs_sample_count: 5
+
+############################################################
+# REPORTS OF errpt, vmstat, iostat, lparstat, netstat AND ps
+#
+# Each of these modules has a list of reports.
+# Each item of the list is one report file: <collection_dir>/<module>/<name>.txt
+#   - name    : file name of the report (letters, digits, '_', '-', '.'), required
+#   - any other key is an option of the ibm.power_aix.<module> module,
+#     with the same name and value as in the module documentation.
+#
+# Example, one vmstat report with timestamps, 5 samples, 2 seconds apart:
+#   - name: vmstat_interval
+#     timestamp: true
+#     interval: 2
+#     count: 5
+#
+# Setting your own list REPLACES the default list, so copy the default reports you want to keep.
+# The role always sets recorded_output and concatenated_output itself.
+# Options that reset counters, change device state or wait for input are refused.
+# The full list of options per module is in README.md and meta/argument_specs.yml.
+############################################################
+
+# optional: reports of the error log (ibm.power_aix.errpt).
+# Note: errpt writes no file when the error log has no matching entries.
+comprehensive_logs_errpt_reports:
+  - name: errpt_summary            # errpt
+  - name: errpt_detailed           # errpt -a
+    detailed: true
+
+# optional: reports of the virtual memory statistics (ibm.power_aix.vmstat).
+comprehensive_logs_vmstat_reports:
+  - name: vmstat_interval          # vmstat -t <interval> <count>
+    timestamp: true
+    interval: "{{ comprehensive_logs_sample_interval_seconds }}"
+    count: "{{ comprehensive_logs_sample_count }}"
+  - name: vmstat_vmm               # vmstat -v
+    vmm_stats: true
+  - name: vmstat_paging            # vmstat -s
+    show_paging_stats: true
+  - name: vmstat_interrupts        # vmstat -i
+    show_interrupts: true
+
+# optional: reports of the disk and adapter I/O statistics (ibm.power_aix.iostat).
+comprehensive_logs_iostat_reports:
+  - name: iostat_interval          # iostat -T <interval> <count>
+    show_timestamp: true
+    interval: "{{ comprehensive_logs_sample_interval_seconds }}"
+    count: "{{ comprehensive_logs_sample_count }}"
+  - name: iostat_disk_extended     # iostat -D -l <interval> <count>
+    extended_drive: true
+    long_list: true
+    interval: "{{ comprehensive_logs_sample_interval_seconds }}"
+    count: "{{ comprehensive_logs_sample_count }}"
+  - name: iostat_adapter           # iostat -a <interval> <count>
+    adapter_report: true
+    interval: "{{ comprehensive_logs_sample_interval_seconds }}"
+    count: "{{ comprehensive_logs_sample_count }}"
+
+# optional: reports of the LPAR configuration and statistics (ibm.power_aix.lparstat).
+comprehensive_logs_lparstat_reports:
+  - name: lparstat_config          # lparstat -i
+    config_info: true
+  - name: lparstat_interval        # lparstat -t <interval> <count>
+    timestamp: true
+    interval: "{{ comprehensive_logs_sample_interval_seconds }}"
+    count: "{{ comprehensive_logs_sample_count }}"
+  - name: lparstat_hypervisor      # lparstat -h <interval> <count>
+    hypervisor_stat_short: true
+    interval: "{{ comprehensive_logs_sample_interval_seconds }}"
+    count: "{{ comprehensive_logs_sample_count }}"
+  - name: lparstat_memory          # lparstat -m <interval> <count>
+    memory_stats: true
+    interval: "{{ comprehensive_logs_sample_interval_seconds }}"
+    count: "{{ comprehensive_logs_sample_count }}"
+
+# optional: reports of the network statistics (ibm.power_aix.netstat).
+# Note: the first five reports need the netstat module where 'count' is only required
+# together with 'interval'. With an older netstat module they fail, and the failure
+# is listed in the collection summary. The other modules are still collected.
+comprehensive_logs_netstat_reports:
+  - name: netstat_interfaces       # netstat -n -i
+    display_configured_interfaces: true
+    numeric_network_address: true
+  - name: netstat_routes           # netstat -n -r
+    routing_table: true
+    numeric_network_address: true
+  - name: netstat_protocols        # netstat -s
+    protocol_stats: true
+  - name: netstat_memory           # netstat -m
+    memory_stats: true
+  - name: netstat_sockets          # netstat -n -a
+    all_sockets_state: true
+    numeric_network_address: true
+  - name: netstat_packet_counts    # netstat -D
+    packet_counts: true
+
+# optional: reports of the processes (ibm.power_aix.ps).
+comprehensive_logs_ps_reports:
+  - name: ps_full                  # ps -A -f
+    all_processes: true
+    full_list: true
+  - name: ps_long                  # ps -A -l
+    all_processes: true
+    long_list: true
+  - name: ps_resources             # ps -A -o pid,ppid,user,pcpu,pmem,vsz,etime,args
+    all_processes: true
+    output_format: "pid,ppid,user,pcpu,pmem,vsz,etime,args"
+
+############################################################
+# ADAPTERS AND HOSTS (entstat, fcstat and traceroute)
+# These modules run once per adapter or once per host.
+# The same options are used for every adapter or host.
+############################################################
+
+# optional: options of ibm.power_aix.entstat used for every Ethernet adapter.
+comprehensive_logs_entstat_options:
+  device_statistics: true          # entstat -d <adapter>
+
+# optional: options of ibm.power_aix.fcstat used for every Fibre Channel adapter.
+# remove_delay avoids a long wait on an adapter whose link is down.
+comprehensive_logs_fcstat_options:
+  all_statistics: true             # fcstat -e -c <adapter>
+  remove_delay: true
+
+# optional: options of ibm.power_aix.traceroute used for every host.
+comprehensive_logs_traceroute_options:
+  numeric: true                    # traceroute -n -m 30 <host>
+  max_ttl: 30
+
+# optional: names of the Ethernet adapters to collect, for example [ent0, ent1].
+# Empty list means every Ethernet adapter in Available state on the target.
+comprehensive_logs_ethernet_adapter_names: []
+
+# optional: names of the Fibre Channel adapters to collect, for example [fcs0, fcs1].
+# Empty list means every Fibre Channel adapter in Available state on the target.
+comprehensive_logs_fc_adapter_names: []
+
+# required when traceroute is in comprehensive_logs_modules_to_collect:
+# hosts to trace, by host name or IP address.
+comprehensive_logs_traceroute_target_hosts: []
+
+############################################################
+# AFTER THE COLLECTION
+############################################################
+
+# optional: copy the archive from the target to the controller node.
+comprehensive_logs_fetch_to_controller: true
+
+# optional: directory on the controller node where the archives are copied.
+# Each host gets its own sub-directory: <comprehensive_logs_controller_dest_dir>/<inventory_hostname>/
+comprehensive_logs_controller_dest_dir: ~/comprehensive_logs
+
+# optional: keep the collection directory (the report files) next to the archive on the target.
+# When false, only the archive is kept on the target.
+comprehensive_logs_keep_report_files_on_target: false
+
+# optional: fail the role at the very end, after the archive is created and fetched,
+# when one or more modules failed. When false, the failures are only reported.
+comprehensive_logs_fail_on_module_error: false
+
+# optional: reset the adapter statistics (entstat -r and fcstat -z) after the collection.
+# Runs only after the archive is saved, only when every module succeeded,
+# and only once per collection.
+comprehensive_logs_reset_adapter_stats_after_collection: false

@@ -1,0 +1,69 @@
+---
+############################################################
+# FILE    : collect_iostat.yml
+# PURPOSE : collect the disk and adapter I/O statistics with the ibm.power_aix.iostat module.
+# CALLED  : from tasks/main.yml, step 4, when iostat is in comprehensive_logs_modules_to_collect.
+# INPUT   : comprehensive_logs_iostat_reports, the list of reports (see defaults/main.yml).
+# OUTPUT  : one file per report: <collection_dir>/iostat/<report name>.txt
+#           and <collection_dir>/iostat/<report name>.xml when the report sets xml_output.
+#
+# HOW THE REPORTS ARE RUN
+# - The task runs once per report (loop). The current report is comprehensive_logs_current_report.
+# - Each module option takes its value from the current report.
+#   'default(omit)' means: when the report does not set this option, the option is not passed,
+#   so the module uses its own default value.
+#   Example: report {name: iostat_adapter, adapter_report: true, interval: 2, count: 5} runs 'iostat -a 2 5'.
+# - recorded_output and concatenated_output are always set by the role:
+#   the module writes its output into the report file, and concatenated_output: false
+#   overwrites that file, so a re-run never adds the same output twice.
+# - xml_output_path is also set by the role, so the .xml file is written inside the collection
+#   and is part of the archive.
+# - These module options are not accepted in a report (refused by meta/argument_specs.yml):
+#     reset_io: resets the disk I/O counters (-z)
+#
+# ERROR HANDLING
+# - The task is inside a 'block'. When one report fails, the other reports still run,
+#   because a loop always finishes all its items. Then the 'rescue' section records
+#   the failure (record_failure.yml) and the role continues with the next module.
+############################################################
+
+- name: Collect the iostat reports
+  block:
+    - name: Run ibm.power_aix.iostat once for each report and write its output to <report name>.txt
+      ibm.power_aix.iostat:
+        adapter_report: "{{ comprehensive_logs_current_report.adapter_report | default(omit) }}"
+        block_io: "{{ comprehensive_logs_current_report.block_io | default(omit) }}"
+        no_tty_cpu: "{{ comprehensive_logs_current_report.no_tty_cpu | default(omit) }}"
+        extended_drive: "{{ comprehensive_logs_current_report.extended_drive | default(omit) }}"
+        fs_utilization: "{{ comprehensive_logs_current_report.fs_utilization | default(omit) }}"
+        fs_only: "{{ comprehensive_logs_current_report.fs_only | default(omit) }}"
+        long_list: "{{ comprehensive_logs_current_report.long_list | default(omit) }}"
+        path_utilization: "{{ comprehensive_logs_current_report.path_utilization | default(omit) }}"
+        reset_ext_stats: "{{ comprehensive_logs_current_report.reset_ext_stats | default(omit) }}"
+        system_throughput: "{{ comprehensive_logs_current_report.system_throughput | default(omit) }}"
+        no_disk: "{{ comprehensive_logs_current_report.no_disk | default(omit) }}"
+        show_timestamp: "{{ comprehensive_logs_current_report.show_timestamp | default(omit) }}"
+        nonzero_stats: "{{ comprehensive_logs_current_report.nonzero_stats | default(omit) }}"
+        xml_output: "{{ comprehensive_logs_current_report.xml_output | default(omit) }}"
+        scale_power: "{{ comprehensive_logs_current_report.scale_power | default(omit) }}"
+        options_override: "{{ comprehensive_logs_current_report.options_override | default(omit) }}"
+        filesystems: "{{ comprehensive_logs_current_report.filesystems | default(omit) }}"
+        wpar_stats: "{{ comprehensive_logs_current_report.wpar_stats | default(omit) }}"
+        xml_output_path: >-
+          {{ (comprehensive_logs_collection_dir_path + '/iostat/' + comprehensive_logs_current_report.name + '.xml')
+             if (comprehensive_logs_current_report.xml_output | default(false) | bool) else omit }}
+        drives: "{{ comprehensive_logs_current_report.drives | default(omit) }}"
+        interval: "{{ comprehensive_logs_current_report.interval | default(omit) }}"
+        count: "{{ comprehensive_logs_current_report.count | default(omit) }}"
+        recorded_output: "{{ comprehensive_logs_collection_dir_path }}/iostat/{{ comprehensive_logs_current_report.name }}.txt"
+        concatenated_output: false
+      loop: "{{ comprehensive_logs_iostat_reports }}"
+      loop_control:
+        loop_var: comprehensive_logs_current_report
+        label: "{{ comprehensive_logs_current_report.name }}"
+
+  rescue:
+    - name: Record the failure of iostat and continue with the next module
+      ansible.builtin.include_tasks: record_failure.yml
+      vars:
+        comprehensive_logs_failed_module_name: iostat

@@ -1,0 +1,48 @@
+---
+############################################################
+# FILE    : collect_traceroute.yml
+# PURPOSE : trace the network route to each host with the ibm.power_aix.traceroute module.
+# CALLED  : from tasks/main.yml, step 4, when traceroute is in comprehensive_logs_modules_to_collect.
+# INPUT   : comprehensive_logs_traceroute_target_hosts, hosts to trace (checked not empty
+#           by validate_inputs.yml), comprehensive_logs_traceroute_options, options used for every host.
+# OUTPUT  : one file per host: <collection_dir>/traceroute/traceroute_<host>.txt
+#
+# NOTE: a host can contain characters that are not allowed in a file name,
+# for example ':' in an IPv6 address. They are replaced by '_' in the file name:
+#   host fe80::1  ->  traceroute_fe80__1.txt
+#
+# ERROR HANDLING
+# The task is inside a 'block'. When one host fails, the other hosts are still traced,
+# because a loop always finishes all its items. Then the 'rescue' section records
+# the failure (record_failure.yml) and the role continues with the next module.
+############################################################
+
+- name: Collect the traceroute reports
+  block:
+    - name: Run ibm.power_aix.traceroute once for each host and write its output to traceroute_<host>.txt
+      ibm.power_aix.traceroute:
+        host: "{{ comprehensive_logs_current_traceroute_host }}"
+        max_ttl: "{{ comprehensive_logs_traceroute_options.max_ttl | default(omit) }}"
+        numeric: "{{ comprehensive_logs_traceroute_options.numeric | default(omit) }}"
+        port: "{{ comprehensive_logs_traceroute_options.port | default(omit) }}"
+        queries: "{{ comprehensive_logs_traceroute_options.queries | default(omit) }}"
+        bypass_routing: "{{ comprehensive_logs_traceroute_options.bypass_routing | default(omit) }}"
+        debug: "{{ comprehensive_logs_traceroute_options.debug | default(omit) }}"
+        source_address: "{{ comprehensive_logs_traceroute_options.source_address | default(omit) }}"
+        tos: "{{ comprehensive_logs_traceroute_options.tos | default(omit) }}"
+        verbose: "{{ comprehensive_logs_traceroute_options.verbose | default(omit) }}"
+        wait_time: "{{ comprehensive_logs_traceroute_options.wait_time | default(omit) }}"
+        packet_size: "{{ comprehensive_logs_traceroute_options.packet_size | default(omit) }}"
+        recorded_output: >-
+          {{ comprehensive_logs_collection_dir_path }}/traceroute/traceroute_{{
+             comprehensive_logs_current_traceroute_host | regex_replace('[^A-Za-z0-9_.-]', '_') }}.txt
+        concatenated_output: false
+      loop: "{{ comprehensive_logs_traceroute_target_hosts }}"
+      loop_control:
+        loop_var: comprehensive_logs_current_traceroute_host
+
+  rescue:
+    - name: Record the failure of traceroute and continue with the next module
+      ansible.builtin.include_tasks: record_failure.yml
+      vars:
+        comprehensive_logs_failed_module_name: traceroute

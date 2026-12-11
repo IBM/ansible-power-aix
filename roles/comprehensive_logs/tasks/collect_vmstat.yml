@@ -1,0 +1,56 @@
+---
+############################################################
+# FILE    : collect_vmstat.yml
+# PURPOSE : collect the virtual memory statistics with the ibm.power_aix.vmstat module.
+# CALLED  : from tasks/main.yml, step 4, when vmstat is in comprehensive_logs_modules_to_collect.
+# INPUT   : comprehensive_logs_vmstat_reports, the list of reports (see defaults/main.yml).
+# OUTPUT  : one file per report: <collection_dir>/vmstat/<report name>.txt
+#
+# HOW THE REPORTS ARE RUN
+# - The task runs once per report (loop). The current report is comprehensive_logs_current_report.
+# - Each module option takes its value from the current report.
+#   'default(omit)' means: when the report does not set this option, the option is not passed,
+#   so the module uses its own default value.
+#   Example: report {name: vmstat_vmm, vmm_stats: true} runs 'vmstat -v'.
+# - recorded_output and concatenated_output are always set by the role:
+#   the module writes its output into the report file, and concatenated_output: false
+#   overwrites that file, so a re-run never adds the same output twice.
+#
+# ERROR HANDLING
+# - The task is inside a 'block'. When one report fails, the other reports still run,
+#   because a loop always finishes all its items. Then the 'rescue' section records
+#   the failure (record_failure.yml) and the role continues with the next module.
+############################################################
+
+- name: Collect the vmstat reports
+  block:
+    - name: Run ibm.power_aix.vmstat once for each report and write its output to <report name>.txt
+      ibm.power_aix.vmstat:
+        show_fork_stats: "{{ comprehensive_logs_current_report.show_fork_stats | default(omit) }}"
+        show_interrupts: "{{ comprehensive_logs_current_report.show_interrupts | default(omit) }}"
+        show_paging_stats: "{{ comprehensive_logs_current_report.show_paging_stats | default(omit) }}"
+        io_view: "{{ comprehensive_logs_current_report.io_view | default(omit) }}"
+        with_fs_wait: "{{ comprehensive_logs_current_report.with_fs_wait | default(omit) }}"
+        timestamp: "{{ comprehensive_logs_current_report.timestamp | default(omit) }}"
+        vmm_stats: "{{ comprehensive_logs_current_report.vmm_stats | default(omit) }}"
+        hypervisor_stats: "{{ comprehensive_logs_current_report.hypervisor_stats | default(omit) }}"
+        wide_output: "{{ comprehensive_logs_current_report.wide_output | default(omit) }}"
+        large_page_stats: "{{ comprehensive_logs_current_report.large_page_stats | default(omit) }}"
+        wpar_name: "{{ comprehensive_logs_current_report.wpar_name | default(omit) }}"
+        pagesize_stats: "{{ comprehensive_logs_current_report.pagesize_stats | default(omit) }}"
+        page_stats_only: "{{ comprehensive_logs_current_report.page_stats_only | default(omit) }}"
+        scale_power: "{{ comprehensive_logs_current_report.scale_power | default(omit) }}"
+        interval: "{{ comprehensive_logs_current_report.interval | default(omit) }}"
+        count: "{{ comprehensive_logs_current_report.count | default(omit) }}"
+        recorded_output: "{{ comprehensive_logs_collection_dir_path }}/vmstat/{{ comprehensive_logs_current_report.name }}.txt"
+        concatenated_output: false
+      loop: "{{ comprehensive_logs_vmstat_reports }}"
+      loop_control:
+        loop_var: comprehensive_logs_current_report
+        label: "{{ comprehensive_logs_current_report.name }}"
+
+  rescue:
+    - name: Record the failure of vmstat and continue with the next module
+      ansible.builtin.include_tasks: record_failure.yml
+      vars:
+        comprehensive_logs_failed_module_name: vmstat

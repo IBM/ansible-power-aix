@@ -1,0 +1,806 @@
+---
+############################################################
+# Inputs of the comprehensive_logs role.
+#
+# Ansible checks the user variables against this file BEFORE the first task runs.
+# Because every allowed option is declared here with its type, Ansible refuses:
+#   - a misspelled option, for example 'timestmp' in a vmstat report,
+#   - a value of the wrong type, for example 'count: five',
+#   - an option the role sets itself: recorded_output, concatenated_output,
+#     device_name, host, xml_output_path, output_file, ras_file,
+#   - an option the role does not accept because it changes the target or waits for input:
+#     reset_io, reset_once, reset_each_interval, clear_stats, interactive_mode,
+#     reset_stats, debug_trace.
+# These options are refused simply because they are not declared below.
+############################################################
+argument_specs:
+  main:
+    short_description: >
+      This role collects AIX logs and statistics into one archive.
+    description:
+      - Runs the selected ibm.power_aix modules (errpt, vmstat, iostat, lparstat, netstat,
+        ps, entstat, fcstat, traceroute) on the target and writes every report to a file.
+      - Packs all the report files into one archive and copies it to the controller node.
+      - The archive is the idempotency key, a second run with the same collection name changes nothing.
+    author:
+      - AIX Development Team (@vivekpandeyibm)
+    options:
+      comprehensive_logs_modules_to_collect:
+        type: list
+        elements: str
+        required: false
+        choices: [errpt, vmstat, iostat, lparstat, netstat, ps, entstat, fcstat, traceroute]
+        description: >
+          Specifies the modules used to collect the logs. Each module writes its reports into its own
+          sub-directory of the collection. traceroute also needs
+          I(comprehensive_logs_traceroute_target_hosts).
+
+      comprehensive_logs_target_output_dir:
+        type: str
+        required: false
+        description: >
+          Specifies the absolute path of the base directory on the AIX target where the collection
+          directory and its archive are created.
+
+      comprehensive_logs_collection_name:
+        type: str
+        required: false
+        description: >
+          Specifies the name of the collection directory and of the archive <name>.tar.gz. The archive
+          is the idempotency key: when it already exists, nothing is collected again. Default is
+          <inventory_hostname>_<YYYYMMDD>. Only letters, digits, '_', '-' and '.' are allowed.
+
+      comprehensive_logs_force_collection:
+        type: bool
+        required: false
+        description: >
+          Specifies to collect again even if the archive of this collection already exists. The old
+          archive is replaced.
+
+      comprehensive_logs_min_free_space_mb:
+        type: int
+        required: false
+        description: >
+          Specifies the minimum free space in MB needed in I(comprehensive_logs_target_output_dir).
+          The role fails before collecting when there is less.
+
+      comprehensive_logs_sample_interval_seconds:
+        type: int
+        required: false
+        description: >
+          Specifies the number of seconds between two samples, used by the default reports of vmstat,
+          iostat and lparstat.
+
+      comprehensive_logs_sample_count:
+        type: int
+        required: false
+        description: >
+          Specifies the number of samples, used by the default reports of vmstat, iostat and lparstat.
+
+      comprehensive_logs_errpt_reports:
+        type: list
+        elements: dict
+        required: false
+        description: >
+          Specifies the reports of ibm.power_aix.errpt. Each item is one report file <name>.txt, with
+          a name and the errpt options of that report.
+        options:
+          name:
+            type: str
+            required: true
+            description: >
+              File name of the report, without extension.
+          detailed:
+            type: bool
+            description: >
+              Detailed report (-a).
+          short_detail:
+            type: bool
+            description: >
+              Shortened detailed report (-A).
+          error_class:
+            type: str
+            description: >
+              Error classes H, S, O, U (-d).
+          consolidate_duplicates:
+            type: bool
+            description: >
+              Consolidate duplicate errors (-D).
+          end_date:
+            type: str
+            description: >
+              End date mmddhhmmyy (-e).
+          ascii_format:
+            type: bool
+            description: >
+              ASCII of unformatted entries (-g).
+          input_log:
+            type: str
+            description: >
+              Alternate error log file (-i).
+          diag_log:
+            type: str
+            description: >
+              Alternate diagnostic log file (-I).
+          include_errids:
+            type: str
+            description: >
+              Error IDs to include (-j).
+          exclude_errids:
+            type: str
+            description: >
+              Error IDs to exclude (-k).
+          include_labels:
+            type: str
+            description: >
+              Error labels to include (-J).
+          exclude_labels:
+            type: str
+            description: >
+              Error labels to exclude (-K).
+          sequence_number:
+            type: str
+            description: >
+              Sequence numbers (-l).
+          machine:
+            type: str
+            description: >
+              Machine ID (-m).
+          node:
+            type: str
+            description: >
+              Node name (-n).
+          resource_names:
+            type: str
+            description: >
+              Resource names (-N).
+          start_date:
+            type: str
+            description: >
+              Start date mmddhhmmyy (-s).
+          error_types:
+            type: str
+            description: >
+              Error types INFO, PEND, PERF, PERM, TEMP, UNKN (-T).
+
+      comprehensive_logs_vmstat_reports:
+        type: list
+        elements: dict
+        required: false
+        description: >
+          Specifies the reports of ibm.power_aix.vmstat. Each item is one report file <name>.txt, with
+          a name and the vmstat options of that report.
+        options:
+          name:
+            type: str
+            required: true
+            description: >
+              File name of the report, without extension.
+          show_fork_stats:
+            type: bool
+            description: >
+              Number of forks since startup (-f).
+          show_interrupts:
+            type: bool
+            description: >
+              Interrupts per device (-i).
+          show_paging_stats:
+            type: bool
+            description: >
+              Paging events since startup (-s).
+          io_view:
+            type: bool
+            description: >
+              I/O oriented view (-I).
+          with_fs_wait:
+            type: bool
+            description: >
+              File system wait column, with io_view (-W).
+          timestamp:
+            type: bool
+            description: >
+              Timestamp on each line (-t).
+          vmm_stats:
+            type: bool
+            description: >
+              VMM statistics (-v).
+          hypervisor_stats:
+            type: bool
+            description: >
+              Hypervisor paging statistics (-h).
+          wide_output:
+            type: bool
+            description: >
+              Wide display (-w).
+          large_page_stats:
+            type: bool
+            description: >
+              Large page statistics (-l).
+          wpar_name:
+            type: str
+            description: >
+              WPAR name or ALL (-@).
+          pagesize_stats:
+            type: str
+            description: >
+              Append stats for a page size or volume (-p).
+          page_stats_only:
+            type: str
+            description: >
+              Only stats for a page size or volume (-P).
+          scale_power:
+            type: int
+            description: >
+              Scaling power for percentages (-S).
+          interval:
+            type: int
+            description: >
+              Seconds between samples.
+          count:
+            type: int
+            description: >
+              Number of samples.
+
+      comprehensive_logs_iostat_reports:
+        type: list
+        elements: dict
+        required: false
+        description: >
+          Specifies the reports of ibm.power_aix.iostat. Each item is one report file <name>.txt (and
+          <name>.xml when xml_output is true), with a name and the iostat options of that report.
+          reset_io is not accepted.
+        options:
+          name:
+            type: str
+            required: true
+            description: >
+              File name of the report, without extension.
+          adapter_report:
+            type: bool
+            description: >
+              Adapter throughput report (-a).
+          block_io:
+            type: bool
+            description: >
+              Block I/O device utilization (-b).
+          no_tty_cpu:
+            type: bool
+            description: >
+              Turn off TTY and CPU report (-d).
+          extended_drive:
+            type: bool
+            description: >
+              Extended drive report (-D).
+          fs_utilization:
+            type: bool
+            description: >
+              File system utilization (-f).
+          fs_only:
+            type: bool
+            description: >
+              File system report only (-F).
+          filesystems:
+            type: str
+            description: >
+              File systems for -f or -F.
+          long_list:
+            type: bool
+            description: >
+              Long listing (-l).
+          path_utilization:
+            type: bool
+            description: >
+              Path utilization (-m).
+          reset_ext_stats:
+            type: bool
+            description: >
+              Reset min and max display at each interval, with extended_drive (-R).
+          system_throughput:
+            type: bool
+            description: >
+              System throughput report (-s).
+          no_disk:
+            type: bool
+            description: >
+              Turn off disk report (-t).
+          show_timestamp:
+            type: bool
+            description: >
+              Timestamp (-T).
+          nonzero_stats:
+            type: bool
+            description: >
+              Only valid nonzero statistics (-V).
+          xml_output:
+            type: bool
+            description: >
+              XML output (-X), written to <name>.xml in the collection.
+          scale_power:
+            type: int
+            description: >
+              Scaling power for processor statistics (-S).
+          options_override:
+            type: str
+            description: >
+              Report options (-O).
+          wpar_stats:
+            type: str
+            description: >
+              WPAR names, ALL or Global (-@).
+          drives:
+            type: list
+            elements: str
+            description: >
+              Drives to include.
+          interval:
+            type: int
+            description: >
+              Seconds between samples.
+          count:
+            type: int
+            description: >
+              Number of samples.
+
+      comprehensive_logs_lparstat_reports:
+        type: list
+        elements: dict
+        required: false
+        description: >
+          Specifies the reports of ibm.power_aix.lparstat. Each item is one report file <name>.txt
+          (and <name>.xml when export_xml is true), with a name and the lparstat options of that
+          report. reset_once and reset_each_interval are not accepted.
+        options:
+          name:
+            type: str
+            required: true
+            description: >
+              File name of the report, without extension.
+          config_info:
+            type: bool
+            description: >
+              LPAR configuration (-i).
+          wpar_output:
+            type: bool
+            description: >
+              WPAR information (-W).
+          service_info:
+            type: bool
+            description: >
+              Service partition statistics (-s).
+          energy_tuning:
+            type: bool
+            description: >
+              Energy tuning parameters (-P).
+          micro_partition:
+            type: bool
+            description: >
+              Micro-partitioning statistics (-G).
+          utilization:
+            type: bool
+            description: >
+              CPU utilization (-u).
+          security_mode:
+            type: bool
+            description: >
+              Security and environment information (-x).
+          detailed_cpu_stats:
+            type: bool
+            description: >
+              Detailed CPU statistics (-d).
+          memory_stats:
+            type: bool
+            description: >
+              Memory statistics (-m).
+          io_memory_pools:
+            type: bool
+            description: >
+              I/O memory entitlement pools, with memory_stats (-e).
+          page_coalescing:
+            type: bool
+            description: >
+              Page coalescing, with memory_stats (-p).
+          page_coalescing_wide:
+            type: bool
+            description: >
+              Wide page coalescing output (-w).
+          hypervisor_stat_long:
+            type: bool
+            description: >
+              Detailed hypervisor statistics (-H).
+          hypervisor_stat_short:
+            type: bool
+            description: >
+              Hypervisor statistics (-h).
+          export_xml:
+            type: bool
+            description: >
+              XML output (-X), written to <name>.xml in the collection.
+          spurr_based_metrics:
+            type: bool
+            description: >
+              SPURR based CPU utilization (-E).
+          spurr_based_metrics_wide:
+            type: bool
+            description: >
+              Wide SPURR metrics (-Ew).
+          timestamp:
+            type: bool
+            description: >
+              Timestamp (-t).
+          interval:
+            type: int
+            description: >
+              Seconds between samples.
+          count:
+            type: int
+            description: >
+              Number of samples.
+
+      comprehensive_logs_netstat_reports:
+        type: list
+        elements: dict
+        required: false
+        description: >
+          Specifies the reports of ibm.power_aix.netstat. Each item is one report file <name>.txt (and
+          <name>.ras when ras_artifacts is set), with a name and the netstat options of that report.
+          clear_stats and interactive_mode are not accepted.
+        options:
+          name:
+            type: str
+            required: true
+            description: >
+              File name of the report, without extension.
+          numeric_network_address:
+            type: bool
+            description: >
+              Numeric addresses (-n).
+          pcb_address:
+            type: bool
+            description: >
+              PCB addresses (-A).
+          all_sockets_state:
+            type: bool
+            description: >
+              State of all sockets (-a).
+          socket_options:
+            type: bool
+            description: >
+              Socket options, with all_sockets_state (-o).
+          routing_table:
+            type: bool
+            description: >
+              Routing tables (-r).
+          show_route_details:
+            type: bool
+            description: >
+              Routing details (-C).
+          packet_counts:
+            type: bool
+            description: >
+              Packet counts (-D).
+          display_configured_interfaces:
+            type: bool
+            description: >
+              Configured interfaces (-i).
+          interface_name:
+            type: str
+            description: >
+              One interface, with display_configured_interfaces (-I).
+          protocol:
+            type: str
+            description: >
+              Statistics of one protocol (-p).
+          memory_stats:
+            type: bool
+            description: >
+              Memory management statistics (-m).
+          mbuf_pool_stats:
+            type: bool
+            description: >
+              Mbuf cluster pool statistics (-M).
+          protocol_stats:
+            type: bool
+            description: >
+              Protocol statistics (-s).
+          concise_protocol_stats:
+            type: bool
+            description: >
+              Non-zero protocol statistics (-ss).
+          domain_sockets:
+            type: bool
+            description: >
+              Domain sockets (-u).
+          display_adapter_statistics:
+            type: bool
+            description: >
+              CDLI adapter statistics (-v).
+          virtual_interface_and_multicast:
+            type: bool
+            description: >
+              Virtual interface table and multicast cache (-g).
+          cache_stats:
+            type: bool
+            description: >
+              Network buffer cache statistics (-c).
+          ras_artifacts:
+            type: str
+            description: >
+              RAS artifacts of a protocol (-K), written to <name>.ras.
+          ras_suppress_nonzero:
+            type: bool
+            description: >
+              Suppress non-zero counters in RAS output (-b).
+          address_family:
+            type: str
+            choices: [inet, inet6, unix]
+            description: >
+              Address family (-f).
+          interval:
+            type: int
+            description: >
+              Seconds between samples.
+          count:
+            type: int
+            description: >
+              Number of samples.
+
+      comprehensive_logs_ps_reports:
+        type: list
+        elements: dict
+        required: false
+        description: >
+          Specifies the reports of ibm.power_aix.ps. Each item is one report file <name>.txt, with a
+          name and the ps options of that report.
+        options:
+          name:
+            type: str
+            required: true
+            description: >
+              File name of the report, without extension.
+          all_processes:
+            type: bool
+            description: >
+              All processes (-A).
+          processes_on_terminals:
+            type: bool
+            description: >
+              Processes with a terminal (-a).
+          exclude_session_leaders:
+            type: bool
+            description: >
+              All except session leaders (-d).
+          exclude_kernel:
+            type: bool
+            description: >
+              All except kernel processes (-e).
+          full_list:
+            type: bool
+            description: >
+              Full listing (-f).
+          long_list:
+            type: bool
+            description: >
+              Long listing (-l).
+          kernel_processes:
+            type: bool
+            description: >
+              Kernel processes only (-k).
+          kernel_threads_processes:
+            type: bool
+            description: >
+              Kernel threads (-m).
+          all_64bit:
+            type: bool
+            description: >
+              64-bit processes (-M).
+          no_thread_stats:
+            type: bool
+            description: >
+              No thread statistics (-N).
+          groups:
+            type: str
+            description: >
+              Effective groups (-G).
+          process_groups:
+            type: str
+            description: >
+              Process groups (-g).
+          pids:
+            type: str
+            description: >
+              Process IDs (-p).
+          descendants:
+            type: str
+            description: >
+              Descendants of PIDs (-L).
+          ttys:
+            type: str
+            description: >
+              Terminals (-t).
+          users_in_current_env:
+            type: str
+            description: >
+              Users (-u).
+          all_users:
+            type: str
+            description: >
+              User IDs or login names (-U).
+          alt_name_list:
+            type: str
+            description: >
+              Alternate name list (-n).
+          output_format:
+            type: str
+            description: >
+              Output columns (-o).
+          sysv_format:
+            type: str
+            description: >
+              System V format (-F).
+          project:
+            type: bool
+            description: >
+              Project information (-P).
+          full_names:
+            type: bool
+            description: >
+              Full user and group names (-X).
+          page_sizes_settings:
+            type: bool
+            description: >
+              Page size settings (-Z).
+          tree_pid:
+            type: int
+            description: >
+              Process tree from PID (-T).
+
+      comprehensive_logs_entstat_options:
+        type: dict
+        required: false
+        description: >
+          Specifies the options of ibm.power_aix.entstat used for every Ethernet adapter. reset_stats
+          and debug_trace are not accepted.
+        options:
+          device_statistics:
+            type: bool
+            description: >
+              All statistics including device-specific ones (-d).
+
+      comprehensive_logs_fcstat_options:
+        type: dict
+        required: false
+        description: >
+          Specifies the options of ibm.power_aix.fcstat used for every Fibre Channel adapter.
+          interval, count and protocol need the unbuffer command on the target. reset_stats is not
+          accepted.
+        options:
+          all_statistics:
+            type: bool
+            description: >
+              All statistics (-e).
+          remove_delay:
+            type: bool
+            description: >
+              No delay when the link is down (-c).
+          interval:
+            type: int
+            description: >
+              Seconds between reports (-t).
+          count:
+            type: int
+            description: >
+              Number of reports, with interval.
+          protocol:
+            type: str
+            description: >
+              Transport protocol, with interval (-p).
+
+      comprehensive_logs_traceroute_options:
+        type: dict
+        required: false
+        description: >
+          Specifies the options of ibm.power_aix.traceroute used for every host.
+        options:
+          max_ttl:
+            type: int
+            description: >
+              Maximum number of hops (-m).
+          numeric:
+            type: bool
+            description: >
+              Numeric addresses only (-n).
+          port:
+            type: int
+            description: >
+              Base UDP port (-p).
+          queries:
+            type: int
+            description: >
+              Probes per hop (-q).
+          bypass_routing:
+            type: bool
+            description: >
+              Bypass routing tables (-r).
+          debug:
+            type: bool
+            description: >
+              Socket level debugging (-d).
+          source_address:
+            type: str
+            description: >
+              Source IP address (-s).
+          tos:
+            type: int
+            description: >
+              Type of service 0-255 (-t).
+          verbose:
+            type: bool
+            description: >
+              All ICMP packets (-v).
+          wait_time:
+            type: int
+            description: >
+              Seconds to wait per probe, 2 or more (-w).
+          packet_size:
+            type: int
+            description: >
+              Probe packet size in bytes.
+
+      comprehensive_logs_ethernet_adapter_names:
+        type: list
+        elements: str
+        required: false
+        description: >
+          Specifies the Ethernet adapters to collect, for example [ent0, ent1]. An empty list means
+          every Ethernet adapter in Available state.
+
+      comprehensive_logs_fc_adapter_names:
+        type: list
+        elements: str
+        required: false
+        description: >
+          Specifies the Fibre Channel adapters to collect, for example [fcs0, fcs1]. An empty list
+          means every Fibre Channel adapter in Available state.
+
+      comprehensive_logs_traceroute_target_hosts:
+        type: list
+        elements: str
+        required: false
+        description: >
+          Specifies the hosts to trace, by host name or IP address. Required when traceroute is in
+          I(comprehensive_logs_modules_to_collect).
+
+      comprehensive_logs_fetch_to_controller:
+        type: bool
+        required: false
+        description: >
+          Specifies to copy the archive from the target to the controller node.
+
+      comprehensive_logs_controller_dest_dir:
+        type: str
+        required: false
+        description: >
+          Specifies the directory on the controller node where the archives are copied, one sub-
+          directory per host.
+
+      comprehensive_logs_keep_report_files_on_target:
+        type: bool
+        required: false
+        description: >
+          Specifies to keep the collection directory (the report files) next to the archive on the
+          target. When false, only the archive is kept.
+
+      comprehensive_logs_fail_on_module_error:
+        type: bool
+        required: false
+        description: >
+          Specifies to fail the role at the end, after the archive is created and fetched, when one or
+          more modules failed.
+
+      comprehensive_logs_reset_adapter_stats_after_collection:
+        type: bool
+        required: false
+        description: >
+          Specifies to reset the adapter statistics (entstat -r, fcstat -z) after the archive is
+          saved. Runs only when every module was collected without error, and only once per
+          collection.

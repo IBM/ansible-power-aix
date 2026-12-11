@@ -1,0 +1,60 @@
+---
+############################################################
+# FILE    : collect_errpt.yml
+# PURPOSE : collect the error log with the ibm.power_aix.errpt module.
+# CALLED  : from tasks/main.yml, step 4, when errpt is in comprehensive_logs_modules_to_collect.
+# INPUT   : comprehensive_logs_errpt_reports, the list of reports (see defaults/main.yml).
+# OUTPUT  : one file per report: <collection_dir>/errpt/<report name>.txt
+#
+# HOW THE REPORTS ARE RUN
+# - The task runs once per report (loop). The current report is comprehensive_logs_current_report.
+# - Each module option takes its value from the current report.
+#   'default(omit)' means: when the report does not set this option, the option is not passed,
+#   so the module uses its own default value.
+#   Example: report {name: errpt_detailed, detailed: true} runs 'errpt -a'.
+# - recorded_output and concatenated_output are always set by the role:
+#   the module writes its output into the report file, and concatenated_output: false
+#   overwrites that file, so a re-run never adds the same output twice.
+# - errpt writes no file when the error log has no matching entries.
+# - That is not an error: the summary simply does not list a file for that report.
+#
+# ERROR HANDLING
+# - The task is inside a 'block'. When one report fails, the other reports still run,
+#   because a loop always finishes all its items. Then the 'rescue' section records
+#   the failure (record_failure.yml) and the role continues with the next module.
+############################################################
+
+- name: Collect the errpt reports
+  block:
+    - name: Run ibm.power_aix.errpt once for each report and write its output to <report name>.txt
+      ibm.power_aix.errpt:
+        detailed: "{{ comprehensive_logs_current_report.detailed | default(omit) }}"
+        short_detail: "{{ comprehensive_logs_current_report.short_detail | default(omit) }}"
+        error_class: "{{ comprehensive_logs_current_report.error_class | default(omit) }}"
+        consolidate_duplicates: "{{ comprehensive_logs_current_report.consolidate_duplicates | default(omit) }}"
+        end_date: "{{ comprehensive_logs_current_report.end_date | default(omit) }}"
+        ascii_format: "{{ comprehensive_logs_current_report.ascii_format | default(omit) }}"
+        input_log: "{{ comprehensive_logs_current_report.input_log | default(omit) }}"
+        diag_log: "{{ comprehensive_logs_current_report.diag_log | default(omit) }}"
+        include_errids: "{{ comprehensive_logs_current_report.include_errids | default(omit) }}"
+        exclude_errids: "{{ comprehensive_logs_current_report.exclude_errids | default(omit) }}"
+        include_labels: "{{ comprehensive_logs_current_report.include_labels | default(omit) }}"
+        exclude_labels: "{{ comprehensive_logs_current_report.exclude_labels | default(omit) }}"
+        sequence_number: "{{ comprehensive_logs_current_report.sequence_number | default(omit) }}"
+        machine: "{{ comprehensive_logs_current_report.machine | default(omit) }}"
+        node: "{{ comprehensive_logs_current_report.node | default(omit) }}"
+        resource_names: "{{ comprehensive_logs_current_report.resource_names | default(omit) }}"
+        start_date: "{{ comprehensive_logs_current_report.start_date | default(omit) }}"
+        error_types: "{{ comprehensive_logs_current_report.error_types | default(omit) }}"
+        recorded_output: "{{ comprehensive_logs_collection_dir_path }}/errpt/{{ comprehensive_logs_current_report.name }}.txt"
+        concatenated_output: false
+      loop: "{{ comprehensive_logs_errpt_reports }}"
+      loop_control:
+        loop_var: comprehensive_logs_current_report
+        label: "{{ comprehensive_logs_current_report.name }}"
+
+  rescue:
+    - name: Record the failure of errpt and continue with the next module
+      ansible.builtin.include_tasks: record_failure.yml
+      vars:
+        comprehensive_logs_failed_module_name: errpt

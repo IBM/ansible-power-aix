@@ -1,0 +1,47 @@
+---
+############################################################
+# FILE    : record_failure.yml
+# PURPOSE : remember that a module failed and why, so the collection can
+#           continue with the next module and the summary can name the failure.
+# CALLED  : from the 'rescue' section of every collect_<module>.yml file.
+# INPUT   : comprehensive_logs_failed_module_name, the module that failed (for example vmstat).
+# OUTPUT  : comprehensive_logs_failed_module_names, list of the modules that failed,
+#           comprehensive_logs_failure_messages, list of '<module>: <error message>'.
+#
+# NOTE: when a task fails inside a 'block', Ansible runs the 'rescue' section
+# and sets ansible_failed_result to the result of the failed task.
+#   - For a task with a loop (one item per report, adapter or host),
+#     ansible_failed_result.results has one entry per item, failed or not.
+#   - For a task without a loop there is no 'results',
+#     so the failed result itself is used.
+#
+# Example: vmstat with 2 reports, the first one fails:
+#   ansible_failed_result.results = [
+#     {failed: true,  msg: "The -s option cannot be used with -h, -P"},
+#     {changed: true, msg: "vmstat executed successfully ..."} ]
+#   comprehensive_logs_failure_messages gets: "vmstat: The -s option cannot be used with -h, -P"
+############################################################
+
+# selectattr('failed', 'defined') keeps the results that have a 'failed' field,
+# selectattr('failed') keeps only the ones where it is true.
+- name: Keep only the failed results of the module {{ comprehensive_logs_failed_module_name }}
+  ansible.builtin.set_fact:
+    comprehensive_logs_failed_task_results: >-
+      {{ ansible_failed_result.results | default([ansible_failed_result])
+         | selectattr('failed', 'defined') | selectattr('failed') | list }}
+
+# map(attribute='msg') takes the error message of each failed result,
+# regex_replace('^', '<module>: ') adds the module name in front of each message.
+- name: Add the module and its error messages to the failure lists, for the module {{ comprehensive_logs_failed_module_name }}
+  ansible.builtin.set_fact:
+    comprehensive_logs_failed_module_names: "{{ comprehensive_logs_failed_module_names + [comprehensive_logs_failed_module_name] }}"
+    comprehensive_logs_failure_messages: >-
+      {{ comprehensive_logs_failure_messages
+         + (comprehensive_logs_failed_task_results
+            | map(attribute='msg', default='unknown error')
+            | map('regex_replace', '^', comprehensive_logs_failed_module_name + ': ')
+            | list) }}
+
+- name: Report the error messages and continue the collection with the next module, failed module is {{ comprehensive_logs_failed_module_name }}
+  ansible.builtin.debug:
+    msg: "{{ comprehensive_logs_failed_task_results | map(attribute='msg', default='unknown error') | list }}"
