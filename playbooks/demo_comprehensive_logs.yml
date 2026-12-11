@@ -1,0 +1,93 @@
+---
+- name: "Comprehensive_logs demo"
+  hosts: "{{ hosts_val }}"
+  gather_facts: false
+  remote_user: root
+  vars:
+    hosts_val: alttest
+    modules_to_collect_v:
+      - errpt
+      - vmstat
+      - iostat
+      - lparstat
+    output_dir_v: /Path/comprehensive_logs
+    collection_name_v: "{{ inventory_hostname }}_{{ now(fmt='%Y%m%d') }}"
+    force_collection_v: true
+    sample_interval_seconds_v: 2
+    sample_count_v: 5
+    ethernet_adapter_names_v: []
+    fc_adapter_names_v: []
+    traceroute_target_hosts_v: []
+    fetch_to_controller_v: true
+    controller_dest_dir_v: ~/comprehensive_logs
+    keep_report_files_on_target_v: true
+    fail_on_module_error_v: true
+    reset_adapter_stats_after_collection_v: false
+
+  tasks:
+
+    # collect the logs and statistics into one archive
+    - name: Import comprehensive_logs role
+      ansible.builtin.import_role:
+        name: comprehensive_logs
+      vars:
+        # optional: modules used to collect the logs, each with
+        # its default reports. Add traceroute to trace hosts
+        # (it also needs comprehensive_logs_traceroute_target_hosts)
+        comprehensive_logs_modules_to_collect: "{{ modules_to_collect_v }}"
+
+        # optional: base directory on the AIX target where the
+        # collection directory and its archive are created
+        comprehensive_logs_target_output_dir: "{{ output_dir_v }}"
+
+        # optional: name of the collection directory and of the archive.
+        # The archive is the idempotency key: when it already exists,
+        # nothing is collected again
+        comprehensive_logs_collection_name: "{{ collection_name_v }}"
+
+        # optional: collect again even if the archive of this
+        # collection already exists, the old archive is replaced
+        comprehensive_logs_force_collection: "{{ force_collection_v }}"
+
+        # optional: seconds between two samples and number of samples,
+        # used by the default reports of vmstat, iostat and lparstat
+        comprehensive_logs_sample_interval_seconds: "{{ sample_interval_seconds_v }}"
+        comprehensive_logs_sample_count: "{{ sample_count_v }}"
+
+        # optional: adapters to collect with entstat and fcstat,
+        # an empty list means every adapter in Available state
+        comprehensive_logs_ethernet_adapter_names: "{{ ethernet_adapter_names_v }}"
+        comprehensive_logs_fc_adapter_names: "{{ fc_adapter_names_v }}"
+
+        # required if traceroute is in comprehensive_logs_modules_to_collect:
+        # hosts to trace, by host name or IP address
+        comprehensive_logs_traceroute_target_hosts: "{{ traceroute_target_hosts_v }}"
+
+        # optional: copy the archive to the controller node, one
+        # sub-directory per host in comprehensive_logs_controller_dest_dir
+        comprehensive_logs_fetch_to_controller: "{{ fetch_to_controller_v }}"
+        comprehensive_logs_controller_dest_dir: "{{ controller_dest_dir_v }}"
+
+        # optional: keep the report files next to the archive on
+        # the target, when false only the archive is kept
+        comprehensive_logs_keep_report_files_on_target: "{{ keep_report_files_on_target_v }}"
+
+        # optional: fail at the end, after the archive is saved and
+        # fetched, when one or more modules failed
+        comprehensive_logs_fail_on_module_error: "{{ fail_on_module_error_v }}"
+
+        # optional: reset the adapter statistics (entstat -r, fcstat -z)
+        # after the archive is saved, only when every module succeeded
+        comprehensive_logs_reset_adapter_stats_after_collection: "{{ reset_adapter_stats_after_collection_v }}"
+
+        # optional: your own reports, one list per module
+        # (errpt, vmstat, iostat, lparstat, netstat, ps).
+        # Each item is one report file <name>.txt with the module options
+        # of that report. Your list replaces the default reports of that
+        # module, see roles/comprehensive_logs/README.md for all options.
+        comprehensive_logs_vmstat_reports:
+          - name: vmstat_io_wide
+            io_view: true
+            wide_output: true
+            interval: 5
+            count: 12

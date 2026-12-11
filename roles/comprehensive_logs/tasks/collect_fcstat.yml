@@ -1,0 +1,83 @@
+---
+############################################################
+# FILE    : collect_fcstat.yml
+# PURPOSE : collect the Fibre Channel adapter statistics with the ibm.power_aix.fcstat module.
+# CALLED  : from tasks/main.yml, step 4, when fcstat is in comprehensive_logs_modules_to_collect.
+# INPUT   : comprehensive_logs_fc_adapter_names, adapters given by the user (empty = all),
+#           comprehensive_logs_fcstat_options, options used for every adapter.
+# OUTPUT  : one file per adapter: <collection_dir>/fcstat/fcstat_<adapter>.txt
+#           comprehensive_logs_fc_adapters_to_collect, list of the adapters collected,
+#           used later by post_collection_actions.yml.
+#
+# HOW IT WORKS
+# 1. Choose the adapters: the user list when it is given,
+#    otherwise every Fibre Channel adapter in Available state found with lsdev.
+# 2. Run fcstat once per adapter and write its output to fcstat_<adapter>.txt
+#
+# NOTE: the default options are all_statistics (-e) and remove_delay (-c).
+# remove_delay avoids a long wait on an adapter whose link is down.
+# interval, count and protocol need the 'unbuffer' command on the target
+# (they cannot be used together with all_statistics or remove_delay, the module checks it).
+# reset_stats (-z) is not accepted in comprehensive_logs_fcstat_options, because it resets
+# the adapter counters. The reset is done by post_collection_actions.yml.
+#
+# ERROR HANDLING
+# The tasks are inside a 'block'. When one of them fails, the 'rescue' section records
+# the failure (record_failure.yml) and the role continues with the next module.
+############################################################
+
+- name: Collect the fcstat reports
+  block:
+    - name: Use the Fibre Channel adapters given by the user in comprehensive_logs_fc_adapter_names
+      ansible.builtin.set_fact:
+        comprehensive_logs_fc_adapters_to_collect: "{{ comprehensive_logs_fc_adapter_names }}"
+      when: comprehensive_logs_fc_adapter_names | length > 0
+
+    ############################################################
+    # NOTE: example output of 'lsdev -C -c adapter -S a -F name'
+    # (all adapters in Available state, one name per line):
+    #   ent0
+    #   fcs0
+    #   fcs1
+    #   sissas0
+    # Only the names matching ^fcs[0-9]+$ are kept: fcs0, fcs1
+    ############################################################
+
+    - name: List the adapters in Available state on the target with lsdev
+      ansible.builtin.command:
+        cmd: lsdev -C -c adapter -S a -F name
+      register: comprehensive_logs_lsdev_fc_output
+      changed_when: false
+      when: comprehensive_logs_fc_adapter_names | length == 0
+
+    - name: Use every Fibre Channel adapter found by lsdev, because no adapter was given by the user
+      ansible.builtin.set_fact:
+        comprehensive_logs_fc_adapters_to_collect: >-
+          {{ comprehensive_logs_lsdev_fc_output.stdout_lines
+             | select('match', comprehensive_logs_fc_adapter_name_pattern) | list }}
+      when: comprehensive_logs_fc_adapter_names | length == 0
+
+    - name: Report that no Fibre Channel adapter was found, so fcstat has nothing to collect
+      ansible.builtin.debug:
+        msg: "No Fibre Channel adapter found on the target, fcstat has nothing to collect."
+      when: comprehensive_logs_fc_adapters_to_collect | length == 0
+
+    - name: Run ibm.power_aix.fcstat once for each Fibre Channel adapter and write its output to fcstat_<adapter>.txt
+      ibm.power_aix.fcstat:
+        device_name: "{{ comprehensive_logs_current_fc_adapter }}"
+        all_statistics: "{{ comprehensive_logs_fcstat_options.all_statistics | default(omit) }}"
+        remove_delay: "{{ comprehensive_logs_fcstat_options.remove_delay | default(omit) }}"
+        interval: "{{ comprehensive_logs_fcstat_options.interval | default(omit) }}"
+        count: "{{ comprehensive_logs_fcstat_options.count | default(omit) }}"
+        protocol: "{{ comprehensive_logs_fcstat_options.protocol | default(omit) }}"
+        recorded_output: "{{ comprehensive_logs_collection_dir_path }}/fcstat/fcstat_{{ comprehensive_logs_current_fc_adapter }}.txt"
+        concatenated_output: false
+      loop: "{{ comprehensive_logs_fc_adapters_to_collect }}"
+      loop_control:
+        loop_var: comprehensive_logs_current_fc_adapter
+
+  rescue:
+    - name: Record the failure of fcstat and continue with the next module
+      ansible.builtin.include_tasks: record_failure.yml
+      vars:
+        comprehensive_logs_failed_module_name: fcstat

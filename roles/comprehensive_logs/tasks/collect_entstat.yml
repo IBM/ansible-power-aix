@@ -1,0 +1,77 @@
+---
+############################################################
+# FILE    : collect_entstat.yml
+# PURPOSE : collect the Ethernet adapter statistics with the ibm.power_aix.entstat module.
+# CALLED  : from tasks/main.yml, step 4, when entstat is in comprehensive_logs_modules_to_collect.
+# INPUT   : comprehensive_logs_ethernet_adapter_names, adapters given by the user (empty = all),
+#           comprehensive_logs_entstat_options, options used for every adapter.
+# OUTPUT  : one file per adapter: <collection_dir>/entstat/entstat_<adapter>.txt
+#           comprehensive_logs_ethernet_adapters_to_collect, list of the adapters collected,
+#           used later by post_collection_actions.yml.
+#
+# HOW IT WORKS
+# 1. Choose the adapters: the user list when it is given,
+#    otherwise every Ethernet adapter in Available state found with lsdev.
+# 2. Run entstat once per adapter and write its output to entstat_<adapter>.txt
+#
+# NOTE: reset_stats (-r) and debug_trace (-t) are not accepted in comprehensive_logs_entstat_options,
+# because they change the adapter state. The reset is done by post_collection_actions.yml,
+# after the archive is saved, when comprehensive_logs_reset_adapter_stats_after_collection is true.
+#
+# ERROR HANDLING
+# The tasks are inside a 'block'. When one of them fails, the 'rescue' section records
+# the failure (record_failure.yml) and the role continues with the next module.
+############################################################
+
+- name: Collect the entstat reports
+  block:
+    - name: Use the Ethernet adapters given by the user in comprehensive_logs_ethernet_adapter_names
+      ansible.builtin.set_fact:
+        comprehensive_logs_ethernet_adapters_to_collect: "{{ comprehensive_logs_ethernet_adapter_names }}"
+      when: comprehensive_logs_ethernet_adapter_names | length > 0
+
+    ############################################################
+    # NOTE: example output of 'lsdev -C -c adapter -S a -F name'
+    # (all adapters in Available state, one name per line):
+    #   ent0
+    #   ent1
+    #   fcs0
+    #   sissas0
+    # Only the names matching ^ent[0-9]+$ are kept: ent0, ent1
+    # (EtherChannel and Shared Ethernet Adapters are also named ent<N>).
+    ############################################################
+
+    - name: List the adapters in Available state on the target with lsdev
+      ansible.builtin.command:
+        cmd: lsdev -C -c adapter -S a -F name
+      register: comprehensive_logs_lsdev_ethernet_output
+      changed_when: false
+      when: comprehensive_logs_ethernet_adapter_names | length == 0
+
+    - name: Use every Ethernet adapter found by lsdev, because no adapter was given by the user
+      ansible.builtin.set_fact:
+        comprehensive_logs_ethernet_adapters_to_collect: >-
+          {{ comprehensive_logs_lsdev_ethernet_output.stdout_lines
+             | select('match', comprehensive_logs_ethernet_adapter_name_pattern) | list }}
+      when: comprehensive_logs_ethernet_adapter_names | length == 0
+
+    - name: Report that no Ethernet adapter was found, so entstat has nothing to collect
+      ansible.builtin.debug:
+        msg: "No Ethernet adapter found on the target, entstat has nothing to collect."
+      when: comprehensive_logs_ethernet_adapters_to_collect | length == 0
+
+    - name: Run ibm.power_aix.entstat once for each Ethernet adapter and write its output to entstat_<adapter>.txt
+      ibm.power_aix.entstat:
+        device_name: "{{ comprehensive_logs_current_ethernet_adapter }}"
+        device_statistics: "{{ comprehensive_logs_entstat_options.device_statistics | default(omit) }}"
+        recorded_output: "{{ comprehensive_logs_collection_dir_path }}/entstat/entstat_{{ comprehensive_logs_current_ethernet_adapter }}.txt"
+        concatenated_output: false
+      loop: "{{ comprehensive_logs_ethernet_adapters_to_collect }}"
+      loop_control:
+        loop_var: comprehensive_logs_current_ethernet_adapter
+
+  rescue:
+    - name: Record the failure of entstat and continue with the next module
+      ansible.builtin.include_tasks: record_failure.yml
+      vars:
+        comprehensive_logs_failed_module_name: entstat

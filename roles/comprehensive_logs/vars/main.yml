@@ -1,0 +1,38 @@
+---
+# Copyright (c) IBM Corporation 2026
+############################################################
+# Internal constants of the role.
+# These are not user options: do not override them.
+# Values in vars/main.yml have a higher priority than the play 'vars:',
+# so only fixed values belong here. User options are in defaults/main.yml.
+############################################################
+
+# Modules the role knows how to run.
+# Each module has its own task file: tasks/collect_<module>.yml
+comprehensive_logs_supported_modules:
+  - errpt
+  - vmstat
+  - iostat
+  - lparstat
+  - netstat
+  - ps
+  - entstat
+  - fcstat
+  - traceroute
+
+# Characters allowed in the collection name and in the report names,
+# because both are used as file names on the AIX target.
+comprehensive_logs_safe_file_name_pattern: '^[A-Za-z0-9_.-]+$'
+
+# Names of the adapters, as printed by 'lsdev -C -c adapter -S a -F name'.
+# Example output: ent0, ent1, fcs0, fcs1, sissas0
+comprehensive_logs_ethernet_adapter_name_pattern: '^ent[0-9]+$'
+comprehensive_logs_fc_adapter_name_pattern: '^fcs[0-9]+$'
+
+# Name of the summary file written into every collection.
+comprehensive_logs_summary_file_name: collection_summary.txt
+
+# Permissions of what the role creates on the target.
+# Logs can contain process arguments and network details, so other users cannot read them.
+comprehensive_logs_directory_mode: '0750'
+comprehensive_logs_file_mode: '0640'
