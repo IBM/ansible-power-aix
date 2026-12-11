@@ -1,0 +1,118 @@
+---
+- name: Distribute, rotate and audit SSH keys on AIX
+  hosts: "{{ host_name }}"
+  gather_facts: false
+  vars:
+    host_name: alttest
+    user_names:
+      - appuser
+    key_dir: "{{ lookup('env', 'HOME') }}/ssh_demo_keys"
+    old_public_key: "{{ lookup('file', key_dir ~ '/demo_old_ed25519.pub') }}"
+    new_public_key: "{{ lookup('file', key_dir ~ '/demo_new_ed25519.pub') }}"
+    controller_ip: xx.xx.xx.xx
+
+  tasks:
+
+    - name: Collect OpenSSH server information
+      ibm.power_aix.ssh_keys:
+        action: info
+      register: ssh_info
+
+    - name: Display OpenSSH version and supported key types
+      ansible.builtin.debug:
+        msg:
+          - "Version: {{ ssh_info.sshd.version }} (fileset {{ ssh_info.sshd.fileset_level }})"
+          - "sshd status: {{ ssh_info.sshd.sshd_status }}"
+          - "Key types: {{ ssh_info.sshd.key_types }}"
+          - "AuthorizedKeysFile: {{ ssh_info.sshd.config.authorizedkeysfile }}"
+
+    - name: List the authorized keys of the demo users
+      ibm.power_aix.ssh_keys:
+        action: list
+        users: "{{ user_names }}"
+
+    - name: List the authorized keys of all users (audit)
+      ibm.power_aix.ssh_keys:
+        action: list
+        users:
+          - ALL
+
+    - name: Add a public key to the demo users (key distribution)
+      ibm.power_aix.ssh_keys:
+        action: add
+        users: "{{ user_names }}"
+        keys:
+          - "{{ old_public_key }}"
+
+    - name: Add the same key again (idempotent, no change expected)
+      ibm.power_aix.ssh_keys:
+        action: add
+        users: "{{ user_names }}"
+        keys:
+          - "{{ old_public_key }}"
+
+    - name: Preview the key rotation in check mode (no change made)
+      ibm.power_aix.ssh_keys:
+        action: rotate
+        users: "{{ user_names }}"
+        keys:
+          - 'from="{{ controller_ip }}" {{ new_public_key }}'
+        old_keys:
+          - "{{ old_public_key }}"
+      check_mode: true
+
+    # The new key gets a from= option, so it is accepted only for logins from the controller.
+    # The options of a key that is already in the file are not changed by action=add,
+    # so the restriction is set when the new key is added.
+    - name: Rotate the old key to the new key, restricted to logins from the controller
+      ibm.power_aix.ssh_keys:
+        action: rotate
+        users: "{{ user_names }}"
+        keys:
+          - 'from="{{ controller_ip }}" {{ new_public_key }}'
+        old_keys:
+          - "{{ old_public_key }}"
+
+    - name: Rotate the same keys again (idempotent, no change expected)
+      ibm.power_aix.ssh_keys:
+        action: rotate
+        users: "{{ user_names }}"
+        keys:
+          - 'from="{{ controller_ip }}" {{ new_public_key }}'
+        old_keys:
+          - "{{ old_public_key }}"
+
+    - name: List the keys of the demo users after rotation
+      ibm.power_aix.ssh_keys:
+        action: list
+        users: "{{ user_names }}"
+      register: keys_after_rotation
+
+    # The list contains the keys of all the authorized keys files, including shared
+    # files such as a certificate authority file. One message per user.
+    - name: Display fingerprints, CA entries and permission findings
+      ansible.builtin.debug:
+        msg:
+          - "User: {{ item }}"
+          - "Keys: {{ keys_after_rotation.users[item]['keys'] | map(attribute='fingerprint') | list }}"
+          - "CA entries: {{ keys_after_rotation.users[item]['keys'] | selectattr('cert_authority') | map(attribute='file') | list }}"
+          - "Permission findings: {{ keys_after_rotation.users[item]['permission_findings'] }}"
+      loop: "{{ user_names }}"
+
+    - name: Remove the demo keys (cleanup, the users may be left without any key)
+      ibm.power_aix.ssh_keys:
+        action: remove
+        users: "{{ user_names }}"
+        keys:
+          - "{{ old_public_key }}"
+          - "{{ new_public_key }}"
+        allow_empty: true
+
+    - name: Remove the demo keys again (idempotent, no change expected)
+      ibm.power_aix.ssh_keys:
+        action: remove
+        users: "{{ user_names }}"
+        keys:
+          - "{{ old_public_key }}"
+          - "{{ new_public_key }}"
+        allow_empty: true

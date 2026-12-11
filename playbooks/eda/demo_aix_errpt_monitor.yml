@@ -1,0 +1,254 @@
+---
+# =============================================================================
+# AIX errpt Monitor — Full EDA Demo with Playbook Actions
+#
+# ARCHITECTURE:
+#   Controller Node : Mac localhost — runs ansible-rulebook
+#   Monitored Node  : AIX xx.xx.xx.xx — errpt polled over SSH by the plugin
+#   run_playbook    : all remediation playbooks run on localhost
+#                     and read ansible_eda.event.aix_errpt.* for AIX host details
+# =============================================================================
+
+- name: AIX errpt Monitor
+  hosts: localhost
+
+  sources:
+    - ibm.power_aix.aix_errpt_monitor:
+        hosts:
+          - host: xx.xx.xx.xx
+            username: root
+            key_path: /key_path
+            known_hosts_file: /known_hosts_path
+        interval: 30
+        emit_initial: false
+
+        # ── Time window ────────────────────────────────────────────────────
+        # start_time limits how far back initial_scan reads the errpt log.
+        # Format: mmddHHMMyy  (AIX local time on the remote host)
+        # "0803000026" = Aug 03 00:00 AIX local time — covers yesterday only.
+        # Comment out to read the full errpt log from the beginning.
+        start_time: "0803000026"
+
+        # ── Severity filter ────────────────────────────────────────────────
+        # min_severity: info means all events (info, warning, critical) pass through.
+        # Change to "warning" to suppress info/operator noise.
+        min_severity: info
+
+        # ── AIX-side filters (passed directly to errpt command) ────────────
+        # These are applied BY AIX before the plugin even receives the data.
+        # Uncomment and set the ones you need.
+
+        # Filter by error class:
+        #   H = Hardware, S = Software, O = Operator, U = Undetermined
+        #   Example: only hardware and software errors
+        error_class: "O"
+
+        # Filter by error type:
+        #   PERM = Permanent, TEMP = Temporary, PEND = Pending
+        #   PERF = Performance, INFO = Informational, UNKN = Unknown
+        #   Example: only permanent and temporary errors
+        error_type: "PERM,TEMP"
+
+        # Filter by errpt label — whitelist specific labels only
+        # Example: only disk and memory errors
+        # include_labels: "DISK_ERR1,MEM_ERROR"
+
+        # Filter by errpt label — blacklist specific labels
+        # Example: suppress startup/shutdown noise
+        exclude_labels: "ERRLOG_ON,ERRLOG_OFF"
+
+        # Filter by resource name — only errors from specific devices
+        # Example: only errors from hdisk0 and hdisk1
+        resource_names: "mcproxy, errdemon,sys0,OPERATOR"
+
+        # Filter by resource type — only errors from specific device type
+        # Example: only disk-related errors
+        resource_type: "disk"
+
+        # ── Plugin-side filters (applied after AIX returns data) ───────────
+        # These are applied BY THE PLUGIN before events reach EDA rules.
+
+        # Only emit events whose class is in this list
+        # Example: only hardware and software
+        # include_classes:
+        #   - "O"
+        #   - "S"
+
+        # Drop events whose class is in this list
+        # Example: suppress all operator messages
+        # exclude_classes:
+        #   - "O"
+
+  rules:
+
+    # -------------------------------------------------------------------------
+    # Rule 1: Critical Hardware Failure
+    # Triggered by: PERM or PEND Hardware errors
+    # Action: Run hardware_alert.yml playbook on AIX managed node
+    # -------------------------------------------------------------------------
+    - name: CRITICAL ALERT - Hardware failure detected
+      condition: >
+        event.aix_errpt is defined and
+        event.aix_errpt.severity == "critical" and
+        event.aix_errpt.class == "H"
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              ========================================
+              CRITICAL HARDWARE ALERT!
+              ========================================
+              Host        : {{ event.aix_errpt.host }}
+              Identifier  : {{ event.aix_errpt.identifier }}
+              Resource    : {{ event.aix_errpt.resource_name }}
+              Description : {{ event.aix_errpt.description }}
+              Timestamp   : {{ event.aix_errpt.event_timestamp }}
+              ========================================
+              Running remediation playbook on AIX...
+        - run_playbook:
+            name: aix_errpt_notify/hardware_alert.yml
+
+    # -------------------------------------------------------------------------
+    # Rule 2: Critical Software Failure
+    # Triggered by: PERM Software errors
+    # Action: Run software_alert.yml playbook on AIX managed node
+    # -------------------------------------------------------------------------
+    - name: CRITICAL ALERT - Software failure detected
+      condition: >
+        event.aix_errpt is defined and
+        event.aix_errpt.severity == "critical" and
+        event.aix_errpt.class == "S"
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              ========================================
+              CRITICAL SOFTWARE ALERT!
+              ========================================
+              Host        : {{ event.aix_errpt.host }}
+              Identifier  : {{ event.aix_errpt.identifier }}
+              Resource    : {{ event.aix_errpt.resource_name }}
+              Description : {{ event.aix_errpt.description }}
+              Timestamp   : {{ event.aix_errpt.event_timestamp }}
+              ========================================
+              Running remediation playbook on AIX...
+        - run_playbook:
+            name: aix_errpt_notify/software_alert.yml
+
+    # -------------------------------------------------------------------------
+    # Rule 3: Hardware Warning (degradation)
+    # Triggered by: TEMP or PERF Hardware errors
+    # Action: Print + debug only (no playbook — throttled)
+    # -------------------------------------------------------------------------
+    - name: WARNING - Hardware degradation detected
+      condition: >
+        event.aix_errpt is defined and
+        event.aix_errpt.severity == "warning" and
+        event.aix_errpt.class == "H"
+      throttle:
+        once_within: 5 minutes
+        group_by_attributes:
+          - aix_errpt.host
+          - aix_errpt.resource_name
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              ========================================
+              WARNING: Hardware degradation
+              ========================================
+              Host        : {{ event.aix_errpt.host }}
+              Identifier  : {{ event.aix_errpt.identifier }}
+              Resource    : {{ event.aix_errpt.resource_name }}
+              Description : {{ event.aix_errpt.description }}
+              Severity    : {{ event.aix_errpt.severity }}
+              Timestamp   : {{ event.aix_errpt.event_timestamp }}
+              ========================================
+              Monitor {{ event.aix_errpt.resource_name }} closely
+        - run_playbook:
+            name: aix_errpt_notify/hardware_alert.yml
+
+    # -------------------------------------------------------------------------
+    # Rule 4: Performance Degradation
+    # Triggered by: PERF type (F) errors on any class
+    # Action: Run perf_alert.yml playbook on AIX managed node
+    # -------------------------------------------------------------------------
+    - name: NOTICE - Performance degradation detected
+      condition: >
+        event.aix_errpt is defined and
+        event.aix_errpt.type == "F"
+      throttle:
+        once_within: 10 minutes
+        group_by_attributes:
+          - aix_errpt.host
+          - aix_errpt.resource_name
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              ========================================
+              PERFORMANCE DEGRADATION DETECTED
+              ========================================
+              Host        : {{ event.aix_errpt.host }}
+              Identifier  : {{ event.aix_errpt.identifier }}
+              Resource    : {{ event.aix_errpt.resource_name }}
+              Description : {{ event.aix_errpt.description }}
+              Timestamp   : {{ event.aix_errpt.event_timestamp }}
+              ========================================
+              Running performance data collection on AIX...
+        - run_playbook:
+            name: aix_errpt_notify/perf_alert.yml
+
+    # -------------------------------------------------------------------------
+    # Rule 5: Informational entries — log on AIX managed node
+    # Triggered by: INFO severity events
+    # Action: Run info_log.yml playbook on AIX managed node
+    # -------------------------------------------------------------------------
+    - name: INFO - errpt informational entry
+      condition: >
+        event.aix_errpt is defined and
+        event.aix_errpt.severity == "info"
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              ========================================
+              [INFO] errpt entry logged
+              ========================================
+              Host        : {{ event.aix_errpt.host }}
+              Identifier  : {{ event.aix_errpt.identifier }}
+              Resource    : {{ event.aix_errpt.resource_name }}
+              Description : {{ event.aix_errpt.description }}
+              Class       : {{ event.aix_errpt.class }}
+              Type        : {{ event.aix_errpt.type }}
+              Timestamp   : {{ event.aix_errpt.event_timestamp }}
+        - run_playbook:
+            name: aix_errpt_notify/info_log.yml
+
+    - name: INFO - errpt informational entry with class S
+      condition: >
+        event.aix_errpt is defined and
+        event.aix_errpt.severity == "warning" and
+        event.aix_errpt.class == "S"
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              ========================================
+              [INFO] errpt entry logged error class S
+              ========================================
+              Host        : {{ event.aix_errpt.host }}
+              Identifier  : {{ event.aix_errpt.identifier }}
+              Resource    : {{ event.aix_errpt.resource_name }}
+              Description : {{ event.aix_errpt.description }}
+              Class       : {{ event.aix_errpt.class }}
+              Type        : {{ event.aix_errpt.type }}
+              Timestamp   : {{ event.aix_errpt.event_timestamp }}
+        - run_playbook:
+            name: aix_errpt_notify/info_log.yml

@@ -1,0 +1,249 @@
+---
+# =============================================================================
+# AIX Syslog Monitor — EDA Demo Rulebook
+#
+# ARCHITECTURE:
+#   Controller Node : Mac localhost — runs ansible-rulebook
+#   Monitored Node  : AIX xx.xx.xx.xx — syslog polled over SSH by the plugin
+#   run_playbook    : all response playbooks run on localhost
+#                     and read ansible_eda.event.aix_syslog.* for details
+# =============================================================================
+
+- name: AIX Syslog Monitor - EDA Demo
+  hosts: localhost
+
+  sources:
+    - ibm.power_aix.aix_syslog_monitor:
+        hosts:
+          - host: xx.xx.xx.xx
+            username: root
+            key_path: /key_path
+            known_hosts_file: /known_host_path
+        interval: 30
+        log_path: /syslog_path
+        # emit_initial: false means the plugin sets the watermark silently
+        # on startup and only fires events for NEW lines written after start.
+        # Change to true to replay all existing syslog entries on startup.
+        emit_initial: false
+        # min_severity: info means all events pass through.
+        # Change to "warning" to suppress info/notice noise.
+        min_severity: warning
+        # exclude noisy ASO and CAA facility messages that are internal to AIX
+        exclude_facilities:
+          - aso
+          - caa
+
+  rules:
+
+    # -------------------------------------------------------------------------
+    # Rule 1: Critical syslog entry
+    # Triggered by: emerg, panic, alert, crit level messages
+    # Examples: system crash, hardware fault, security breach
+    # Action: Run critical_alert.yml — no throttle (every one must fire)
+    # -------------------------------------------------------------------------
+    - name: CRITICAL - Critical syslog entry detected
+      condition: >
+        event.aix_syslog is defined and
+        event.aix_syslog.severity == "critical"
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              ========================================
+              CRITICAL SYSLOG ALERT!
+              ========================================
+              Host     : {{ event.aix_syslog.host }}
+              Facility : {{ event.aix_syslog.facility }}
+              Level    : {{ event.aix_syslog.raw_severity }}
+              Program  : {{ event.aix_syslog.program }}
+              Message  : {{ event.aix_syslog.message }}
+              ========================================
+        - run_playbook:
+            name: aix_syslog_notify/critical_alert.yml
+
+    # -------------------------------------------------------------------------
+    # Rule 2: Error syslog entry
+    # Triggered by: err / error level messages
+    # Examples: I/O error, NFS failure, daemon crash
+    # Action: Run error_alert.yml — no throttle
+    # -------------------------------------------------------------------------
+    - name: ERROR - Error condition in syslog
+      condition: >
+        event.aix_syslog is defined and
+        event.aix_syslog.severity == "error"
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              ========================================
+              ERROR in SYSLOG
+              ========================================
+              Host     : {{ event.aix_syslog.host }}
+              Facility : {{ event.aix_syslog.facility }}
+              Level    : {{ event.aix_syslog.raw_severity }}
+              Program  : {{ event.aix_syslog.program }}
+              Message  : {{ event.aix_syslog.message }}
+              ========================================
+        - run_playbook:
+            name: aix_syslog_notify/error_alert.yml
+
+    # -------------------------------------------------------------------------
+    # Rule 3: Warning syslog entry
+    # Triggered by: warn / warning level messages
+    # Examples: disk usage high, NFS slow, too many auth failures
+    # Throttled: once per 5 minutes per host+program to avoid noise floods
+    # -------------------------------------------------------------------------
+    - name: WARNING - Warning condition in syslog
+      condition: >
+        event.aix_syslog is defined and
+        event.aix_syslog.severity == "warning"
+      throttle:
+        once_within: 5 minutes
+        group_by_attributes:
+          - aix_syslog.host
+          - aix_syslog.program
+          - aix_syslog.message
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              ========================================
+              WARNING in SYSLOG
+              ========================================
+              Host     : {{ event.aix_syslog.host }}
+              Facility : {{ event.aix_syslog.facility }}
+              Level    : {{ event.aix_syslog.raw_severity }}
+              Program  : {{ event.aix_syslog.program }}
+              Message  : {{ event.aix_syslog.message }}
+              ========================================
+        - run_playbook:
+            name: aix_syslog_notify/warning_alert.yml
+
+    # -------------------------------------------------------------------------
+    # Rule 4: SSH login event (security monitoring)
+    # Triggered by: any auth facility message containing "Accepted"
+    # Examples: root login, key-based login, password login
+    # This fires on top of Rule 5 (info) — both rules match, both run
+    # -------------------------------------------------------------------------
+    - name: SECURITY - SSH login accepted
+      condition: >
+        event.aix_syslog is defined and
+        event.aix_syslog.facility == "auth" and
+        "Accepted" in event.aix_syslog.message
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              ========================================
+              SSH LOGIN DETECTED
+              ========================================
+              Host     : {{ event.aix_syslog.host }}
+              Program  : {{ event.aix_syslog.program }}
+              Message  : {{ event.aix_syslog.message }}
+              Time     : {{ event.aix_syslog.timestamp }}
+              ========================================
+
+    # -------------------------------------------------------------------------
+    # Rule 5: SSH failed login (security monitoring)
+    # Triggered by: auth facility + "Failed" in message
+    # Examples: brute force attempts, wrong password, bad key
+    # No throttle — every failed login must be recorded
+    # -------------------------------------------------------------------------
+    - name: SECURITY - SSH login failed
+      condition: >
+        event.aix_syslog is defined and
+        event.aix_syslog.facility == "auth" and
+        "Failed" in event.aix_syslog.message
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              ========================================
+              FAILED SSH LOGIN DETECTED
+              ========================================
+              Host     : {{ event.aix_syslog.host }}
+              Program  : {{ event.aix_syslog.program }}
+              Message  : {{ event.aix_syslog.message }}
+              Time     : {{ event.aix_syslog.timestamp }}
+              ========================================
+        - run_playbook:
+            name: aix_syslog_notify/critical_alert.yml
+
+    # -------------------------------------------------------------------------
+    # Rule 6: Informational syslog entry
+    # Triggered by: info and notice level messages
+    # Examples: service start/stop, ansible module invocations, cron runs
+    # -------------------------------------------------------------------------
+    - name: INFO - Informational syslog entry
+      condition: >
+        event.aix_syslog is defined and
+        event.aix_syslog.severity == "info"
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              ========================================
+              [INFO] syslog entry logged
+              ========================================
+              Host     : {{ event.aix_syslog.host }}
+              Facility : {{ event.aix_syslog.facility }}
+              Program  : {{ event.aix_syslog.program }}
+              Message  : {{ event.aix_syslog.message }}
+              ========================================
+        - run_playbook:
+            name: aix_syslog_notify/info_log.yml
+
+    # -------------------------------------------------------------------------
+    # Rule 7: Plugin error — SSH connection failed
+    # Triggered by: connection errors from the plugin itself
+    # -------------------------------------------------------------------------
+    - name: MONITOR ERROR - Cannot connect to AIX host
+      condition: >
+        event.severity is defined and
+        event.severity == "error" and
+        event.source is defined and
+        event.source == "aix_syslog_monitor"
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              ========================================
+              SYSLOG MONITOR CONNECTION ERROR
+              ========================================
+              Host  : {{ event.host }}
+              Error : {{ event.error }}
+              ========================================
+
+    # -------------------------------------------------------------------------
+    # Rule 8: Syslog NOT configured on AIX host
+    # Triggered by: check_syslog_configured() finding:
+    #   - log file does not exist
+    #   - no matching line in /etc/syslog.conf
+    #   - syslogd daemon not running
+    # The error message already contains exact fix commands.
+    # -------------------------------------------------------------------------
+    - name: SETUP ERROR - Syslog not configured on AIX host
+      condition: >
+        event.aix_syslog_config_error is defined
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              ================================================================
+              SYSLOG NOT CONFIGURED - CANNOT MONITOR THIS HOST
+              ================================================================
+              Host     : {{ event.aix_syslog_config_error.host }}
+              Log Path : {{ event.aix_syslog_config_error.log_path }}
+              ----------------------------------------------------------------
+              {{ event.aix_syslog_config_error.error }}
+              ================================================================
+              Fix the issue on AIX then restart ansible-rulebook.
+              ================================================================

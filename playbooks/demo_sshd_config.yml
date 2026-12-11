@@ -1,0 +1,271 @@
+---
+- name: Manage the OpenSSH server configuration on AIX
+  hosts: "{{ host_name }}"
+  gather_facts: false
+  vars:
+    host_name: alttest
+    sshd_config_file: /etc/ssh/sshd_config
+    sshd_config_path: /tmp/sshd_config.demo
+
+  tasks:
+
+    - name: List the active directives
+      ibm.power_aix.sshd_config:
+        action: list
+        path: "{{ sshd_config_path }}"
+    - name: Get the file value and the effective value of directives
+      ibm.power_aix.sshd_config:
+        action: get
+        path: "{{ sshd_config_path }}"
+        names:
+          - PermitRootLogin
+          - MaxAuthTries
+          - VersionAddendum
+    - name: Set a directive
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        directives:
+          PermitRootLogin: 'no'
+          MaxAuthTries: 10
+        backup: false
+    - name: Set the same directive again (idempotent)
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        directives:
+          PermitRootLogin: 'no'
+        backup: false
+    - name: Set the same directive with the name in lower case (idempotent)
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        directives:
+          permitrootlogin: 'no'
+        backup: false
+    - name: Set a value with extra spaces (idempotent)
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        directives:
+          AuthorizedKeysFile: '.ssh/authorized_keys     /.ssh/step_ca'
+        backup: false
+    - name: Set a value without quotes, the boolean is written as no
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        directives:
+          X11Forwarding: false
+        backup: false
+    - name: Set the same value with quotes (idempotent)
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        directives:
+          X11Forwarding: 'no'
+        backup: false
+    - name: Set several directives
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        directives:
+          MaxAuthTries: '4'
+          LoginGraceTime: '2m'
+          MaxSessions: '11'
+        backup: false
+    - name: Set the same directives again (idempotent)
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        directives:
+          MaxAuthTries: '4'
+          LoginGraceTime: '2m'
+          MaxSessions: '11'
+        backup: false
+    - name: Preview a change in check mode
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        directives:
+          ClientAliveInterval: '300'
+        backup: false
+      check_mode: true
+    - name: Get the directive after check mode, it is not in the file
+      ibm.power_aix.sshd_config:
+        action: get
+        path: "{{ sshd_config_path }}"
+        names:
+          - ClientAliveInterval
+    - name: Set a directive with a backup of the file
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        directives:
+          ClientAliveInterval: '306'
+        backup: true
+      register: sshd_backup
+    - name: Remove a directive
+      ibm.power_aix.sshd_config:
+        action: remove
+        path: "{{ sshd_config_path }}"
+        names:
+          - MaxSessions
+        backup: false
+    - name: Remove the same directive again (idempotent)
+      ibm.power_aix.sshd_config:
+        action: remove
+        path: "{{ sshd_config_path }}"
+        names:
+          - MaxSessions
+        backup: false
+    - name: Remove several directives
+      ibm.power_aix.sshd_config:
+        action: remove
+        path: "{{ sshd_config_path }}"
+        names:
+          - MaxAuthTries
+          - LoginGraceTime
+          - ClientAliveInterval
+          - X11Forwarding
+        backup: false
+
+    - name: Create a new Match block with several directives
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        match: 'User backup'
+        directives:
+          PasswordAuthentication: 'yes'
+          X11Forwarding: 'no'
+        backup: false
+    - name: Create the same Match block again (idempotent)
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        match: 'User backup'
+        directives:
+          PasswordAuthentication: 'yes'
+          X11Forwarding: 'no'
+        backup: false
+    - name: Use the same Match condition with extra spaces (idempotent)
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        match: 'User    backup'
+        directives:
+          PasswordAuthentication: 'yes'
+        backup: false
+    - name: Add a directive to the existing Match block
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        match: 'User backup'
+        directives:
+          PermitTTY: 'no'
+        backup: false
+    - name: Change a directive of the Match block
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        match: 'User backup'
+        directives:
+          X11Forwarding: 'yes'
+        backup: false
+    - name: Set a global directive while a Match block exists, it is added before the Match line
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        directives:
+          AllowUsers: 'root backup'
+        backup: false
+    - name: Create a second Match block
+      ibm.power_aix.sshd_config:
+        action: set
+        path: "{{ sshd_config_path }}"
+        match: 'Address 10.0.0.0/8'
+        directives:
+          AllowTcpForwarding: 'no'
+        backup: false
+    - name: List the global part and all the Match blocks
+      ibm.power_aix.sshd_config:
+        action: list
+        path: "{{ sshd_config_path }}"
+    - name: List the directives of one Match block
+      ibm.power_aix.sshd_config:
+        action: list
+        path: "{{ sshd_config_path }}"
+        match: 'User backup'
+    - name: List a Match block that is not in the file
+      ibm.power_aix.sshd_config:
+        action: list
+        path: "{{ sshd_config_path }}"
+        match: 'User nobody'
+    - name: Get a directive of a Match block
+      ibm.power_aix.sshd_config:
+        action: get
+        path: "{{ sshd_config_path }}"
+        match: 'User backup'
+        names:
+          - PasswordAuthentication
+    - name: Get the same directive in the global part
+      ibm.power_aix.sshd_config:
+        action: get
+        path: "{{ sshd_config_path }}"
+        names:
+          - PasswordAuthentication
+    - name: Remove a directive from the Match block
+      ibm.power_aix.sshd_config:
+        action: remove
+        path: "{{ sshd_config_path }}"
+        match: 'User backup'
+        names:
+          - PermitTTY
+        backup: false
+    - name: Remove the same directive from the Match block again (idempotent)
+      ibm.power_aix.sshd_config:
+        action: remove
+        path: "{{ sshd_config_path }}"
+        match: 'User backup'
+        names:
+          - PermitTTY
+        backup: false
+    - name: Remove a directive from a Match block that is not in the file
+      ibm.power_aix.sshd_config:
+        action: remove
+        path: "{{ sshd_config_path }}"
+        match: 'User nobody'
+        names:
+          - PermitTTY
+        backup: false
+    - name: Remove the full Match block in check mode
+      ibm.power_aix.sshd_config:
+        action: remove_match
+        path: "{{ sshd_config_path }}"
+        match: 'User backup'
+        backup: false
+      check_mode: true
+    - name: Remove the full Match block
+      ibm.power_aix.sshd_config:
+        action: remove_match
+        path: "{{ sshd_config_path }}"
+        match: 'User backup'
+        backup: false
+    - name: Remove the same Match block again (idempotent)
+      ibm.power_aix.sshd_config:
+        action: remove_match
+        path: "{{ sshd_config_path }}"
+        match: 'User backup'
+        backup: false
+    - name: Remove the second Match block
+      ibm.power_aix.sshd_config:
+        action: remove_match
+        path: "{{ sshd_config_path }}"
+        match: 'Address 10.0.0.0/8'
+        backup: false
+    - name: Remove the global directive
+      ibm.power_aix.sshd_config:
+        action: remove
+        path: "{{ sshd_config_path }}"
+        names:
+          - AllowUsers
+        backup: false
