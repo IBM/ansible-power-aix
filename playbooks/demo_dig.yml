@@ -1,0 +1,113 @@
+---
+- name: Query DNS name servers using dig
+  hosts: "{{ host_name }}"
+  gather_facts: false
+  vars:
+    host_name: all
+    lookup_name: ibm.com
+    name_server: x.x.x.x
+    reverse_ip: 8.8.8.8
+    # nssearch and trace query authoritative/root servers directly, so they need
+    # outbound UDP/53 to the internet. Set to true only if the network allows it.
+    direct_dns_access: false
+
+  tasks:
+    - name: Look up the A records of a host
+      ibm.power_aix.dig:
+        name: "{{ lookup_name }}"
+      register: a_records
+
+    - name: Display the status and the answer section
+      ansible.builtin.debug:
+        msg:
+          - "Status: {{ a_records.dig_info.status }}"
+          - "Answer: {{ a_records.dig_info.answer }}"
+
+    - name: Look up the MX records of a domain using a specific name server
+      ibm.power_aix.dig:
+        name: "{{ lookup_name }}"
+        query_type: MX
+        server: "{{ name_server }}"
+      register: mx_result
+
+    - name: Display the MX lookup output
+      ansible.builtin.debug:
+        var: mx_result.stdout_lines
+
+    - name: Perform a reverse lookup of an IP address and get a terse answer
+      ibm.power_aix.dig:
+        reverse_lookup: "{{ reverse_ip }}"
+        query_options:
+          short: true
+      register: reverse_result
+
+    - name: Display the terse answer
+      ansible.builtin.debug:
+        var: reverse_result.dig_info.short_answer
+
+    - name: Look up the name servers of a domain over TCP with timeout and tries
+      ibm.power_aix.dig:
+        name: "{{ lookup_name }}"
+        query_type: NS
+        timeout: 3
+        tries: 2
+        query_options:
+          tcp: true
+      register: ns_result
+
+    - name: Display the NS lookup output
+      ansible.builtin.debug:
+        var: ns_result.stdout_lines
+
+    - name: Look up the SOA record over IPv4 in multiline format, without the statistics
+      ibm.power_aix.dig:
+        name: "{{ lookup_name }}"
+        query_type: SOA
+        ip_version: ipv4
+        query_options:
+          multiline: true
+          stats: false
+      register: soa_result
+
+    - name: Display the SOA lookup output
+      ansible.builtin.debug:
+        var: soa_result.stdout_lines
+
+    - name: Request DNSSEC records with a larger EDNS buffer
+      ibm.power_aix.dig:
+        name: "{{ lookup_name }}"
+        server: "{{ name_server }}"
+        bufsize: 4096
+        query_options:
+          dnssec: true
+      register: dnssec_result
+
+    - name: Display the DNSSEC lookup output
+      ansible.builtin.debug:
+        var: dnssec_result.stdout_lines
+
+    - name: Find the authoritative name servers of a domain
+      ibm.power_aix.dig:
+        name: "{{ lookup_name }}"
+        query_options:
+          nssearch: true
+      register: nssearch_result
+      when: direct_dns_access | bool
+
+    - name: Display the authoritative name server search output
+      ansible.builtin.debug:
+        var: nssearch_result.stdout_lines
+      when: direct_dns_access | bool
+
+    - name: Trace the delegation path of a domain from the root name servers
+      ibm.power_aix.dig:
+        name: "{{ lookup_name }}"
+        query_options:
+          trace: true
+      register: trace_result
+      when: direct_dns_access | bool
+
+    - name: Display the delegation trace output
+      ansible.builtin.debug:
+        var: trace_result.stdout_lines
+      when: direct_dns_access | bool
