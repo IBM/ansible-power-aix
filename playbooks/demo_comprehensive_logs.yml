@@ -28,7 +28,7 @@
 
     # collect the logs and statistics into one archive
     - name: Import comprehensive_logs role
-      ansible.builtin.import_role:  
+      ansible.builtin.import_role:
         name: comprehensive_logs
       vars:
         # optional: modules used to collect the logs, each with
