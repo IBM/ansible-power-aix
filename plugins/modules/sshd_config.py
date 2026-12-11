@@ -125,8 +125,8 @@ EXAMPLES = r'''
   ibm.power_aix.sshd_config:
     action: get
     names:
-    - PermitRootLogin
-    - MaxAuthTries
+      - PermitRootLogin
+      - MaxAuthTries
   register: sshd_values
 
 - name: Harden the SSH server
@@ -150,7 +150,7 @@ EXAMPLES = r'''
   ibm.power_aix.sshd_config:
     action: remove
     names:
-    - X11Forwarding
+      - X11Forwarding
   notify: Refresh sshd
 
 - name: Remove a directive from a Match block, the global value is used again
@@ -158,7 +158,7 @@ EXAMPLES = r'''
     action: remove
     match: 'User backup'
     names:
-    - PasswordAuthentication
+      - PasswordAuthentication
   notify: Refresh sshd
 
 - name: Remove the full Match block of the backup user
