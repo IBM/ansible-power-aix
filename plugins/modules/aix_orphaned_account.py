@@ -138,7 +138,6 @@ import os
 import pwd
 import grp
 import time
-import subprocess
 from datetime import datetime
 from ansible.module_utils.basic import AnsibleModule
 
@@ -191,24 +190,15 @@ def parse_lsuser_text(stdout):
     return lsuser_data
 
 
-def parse_lsuser_output():
+def get_lsuser_data(module):
     """Runs lsuser -C -a time_last_login account_locked ALL and parses it."""
     lsuser_path = '/usr/sbin/lsuser'
     if not os.path.exists(lsuser_path):
         return {}
 
-    try:
-        proc = subprocess.Popen(
-            [lsuser_path, '-C', '-a', 'time_last_login account_locked', 'ALL'],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            universal_newlines=True
-        )
-        stdout, dummy = proc.communicate()
-    except Exception:
-        return {}
-
-    if proc.returncode != 0:
+    rc, stdout, dummy = module.run_command(
+        [lsuser_path, '-C', '-a', 'time_last_login account_locked', 'ALL'])
+    if rc != 0:
         return {}
 
     return parse_lsuser_text(stdout)
@@ -290,7 +280,7 @@ def run_module():
 
     current_time = int(time.time())
     system_users = get_aix_system_users()
-    lsuser_data = parse_lsuser_output()
+    lsuser_data = get_lsuser_data(module)
 
     # Get local accounts database
     local_accounts = []

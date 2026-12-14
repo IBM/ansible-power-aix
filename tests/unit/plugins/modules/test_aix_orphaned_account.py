@@ -79,6 +79,29 @@ class TestParseLsuserText(unittest.TestCase):
         self.assertEqual(aix_orphaned_account.parse_lsuser_text("alice:1:false"), {})
 
 
+class TestGetLsuserData(unittest.TestCase):
+    def test_runs_lsuser_through_run_command(self):
+        module = mock.MagicMock()
+        module.run_command.return_value = (0, "#name:time_last_login:account_locked\nalice:1700000000:false", "")
+        with mock.patch(MODULE + ".os.path.exists", return_value=True):
+            data = aix_orphaned_account.get_lsuser_data(module)
+        module.run_command.assert_called_once_with(
+            ["/usr/sbin/lsuser", "-C", "-a", "time_last_login account_locked", "ALL"])
+        self.assertEqual(data["alice"]["time_last_login"], 1700000000)
+
+    def test_lsuser_failure_returns_empty(self):
+        module = mock.MagicMock()
+        module.run_command.return_value = (2, "", "error")
+        with mock.patch(MODULE + ".os.path.exists", return_value=True):
+            self.assertEqual(aix_orphaned_account.get_lsuser_data(module), {})
+
+    def test_lsuser_missing_returns_empty(self):
+        module = mock.MagicMock()
+        with mock.patch(MODULE + ".os.path.exists", return_value=False):
+            self.assertEqual(aix_orphaned_account.get_lsuser_data(module), {})
+        module.run_command.assert_not_called()
+
+
 class TestScanForOrphanedFiles(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -145,7 +168,7 @@ class TestRunModule(unittest.TestCase):
         set_module_args(args)
         with mock.patch(MODULE + ".pwd.getpwall", return_value=self.users), \
                 mock.patch(MODULE + ".grp.getgrall", return_value=[GrEntry(0)]), \
-                mock.patch(MODULE + ".parse_lsuser_output", return_value=self.lsuser):
+                mock.patch(MODULE + ".get_lsuser_data", return_value=self.lsuser):
             with self.assertRaises(AnsibleExitJson) as ctx:
                 aix_orphaned_account.run_module()
         return ctx.exception.args[0]
