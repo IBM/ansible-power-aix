@@ -72,16 +72,13 @@ options:
   save_report:
     description:
     - Specifies to save the FLRTVC report in file 'I(path)/flrtvc_<nim_client_name>.txt'.
-    - This is the compact report, or the full report when I(verbose=true).
     type: bool
     default: no
   verbose:
     description:
-    - Generate full FLRTVC reporting (verbose mode) in the saved report.
-    - Only used together with I(save_report=true); without it this option has no effect.
-    - It runs the FLRTVC script a second time with the C(-v) flag to save the full report into the
-      file. So this option impacts the execution performance.
-    - The report returned in the results is always the compact one.
+    - Generate full FLRTVC reporting (verbose mode).
+    - It runs the FLRTVC script a second time to save the full report into file. So this option
+      impacts the execution performance.
     type: bool
     default: no
   force:
@@ -1034,6 +1031,7 @@ def run_flrtvc(module, output, machine, flrtvc_path, params, force):
     if os.path.exists(lslpp_file):
         os.remove(lslpp_file)
     run_lslpp(module, output, machine, lslpp_file)
+    wait_all()
 
     # Run 'emgr -lv3' on the remote machine and save to file
     emgr_file = os.path.join(workdir, f'emgr_{machine}.txt')
@@ -1081,8 +1079,7 @@ def run_flrtvc(module, output, machine, flrtvc_path, params, force):
         filename = os.path.join(params['dst_path'], f'flrtvc_{machine}.txt')
         with open(filename, mode='w', encoding="utf-8") as myfile:
             if params['verbose']:
-                cmd += ['-v']
-                cmd = ' '.join(cmd)
+                cmd += ' -v'
                 module.debug(f'{machine}: write flrtvc report to file, cmd "{cmd}"')
                 rc, stdout, stderr = module.run_command(cmd)
                 # quick fix as flrtvc.ksh returns 2 if vulnerabities with some fixes found
@@ -1110,8 +1107,8 @@ def run_parser(module, machine, output, report):
         report  (str): The compact report
     """
     dict_rows = csv.DictReader(report, delimiter='|')
-    pattern = re.compile(r'^(http|https|ftp)://(aix\.software\.ibm\.com|public\.dhe\.ibm\.com)'
-                         r'/(aix/ifixes/.*?/|aix/efixes/security/.*?\.tar)$')
+    pattern = re.compile(r'^(http|https|ftp)://(aix.software.ibm.com|public.dhe.ibm.com)'
+                         r'/(aix/ifixes/.*?/|aix/efixes/security/.*?.tar)$')
     rows = []
     for row in dict_rows:
         rows.append(row['Download URL'])
@@ -1431,7 +1428,7 @@ def expand_targets(module, targets, nim_clients):
 
     for target in targets:
 
-        # Build target(s) from: range i.e. <hostname>[7:12]
+        # Build target(s) from: range i.e. quimby[7:12]
         rmatch = re.match(r"(\w+)\[(\d+):(\d+)\]", target)
         if rmatch:
             name = rmatch.group(1)
@@ -1445,7 +1442,7 @@ def expand_targets(module, targets, nim_clients):
                     clients.append(curr_name)
             continue
 
-        # Build target(s) from: val*. i.e. <hostname>*
+        # Build target(s) from: val*. i.e. quimby*
         rmatch = re.match(r"(\w+)\*$", target)
         if rmatch:
             name = rmatch.group(1)
@@ -1460,7 +1457,7 @@ def expand_targets(module, targets, nim_clients):
             clients = nim_clients
             continue
 
-        # Build target(s) from: <hostname> <hostname> <hostname>
+        # Build target(s) from: quimby05 quimby08 quimby12
         if (target in nim_clients) or (target == 'master'):
             clients.append(target)
 
