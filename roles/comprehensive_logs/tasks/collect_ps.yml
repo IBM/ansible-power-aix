@@ -1,0 +1,64 @@
+---
+############################################################
+# FILE    : collect_ps.yml
+# PURPOSE : collect the processes with the ibm.power_aix.ps module.
+# CALLED  : from tasks/main.yml, step 4, when ps is in comprehensive_logs_modules_to_collect.
+# INPUT   : comprehensive_logs_ps_reports, the list of reports (see defaults/main.yml).
+# OUTPUT  : one file per report: <collection_dir>/ps/<report name>.txt
+#
+# HOW THE REPORTS ARE RUN
+# - The task runs once per report (loop). The current report is comprehensive_logs_current_report.
+# - Each module option takes its value from the current report.
+#   'default(omit)' means: when the report does not set this option, the option is not passed,
+#   so the module uses its own default value.
+#   Example: report {name: ps_full, all_processes: true, full_list: true} runs 'ps -A -f'.
+# - recorded_output and concatenated_output are always set by the role:
+#   the module writes its output into the report file, and concatenated_output: false
+#   overwrites that file, so a re-run never adds the same output twice.
+#
+# ERROR HANDLING
+# - The task is inside a 'block'. When one report fails, the other reports still run,
+#   because a loop always finishes all its items. Then the 'rescue' section records
+#   the failure (record_failure.yml) and the role continues with the next module.
+############################################################
+
+- name: Collect the ps reports
+  block:
+    - name: Run ibm.power_aix.ps once for each report and write its output to <report name>.txt
+      ibm.power_aix.ps:
+        all_processes: "{{ comprehensive_logs_current_report.all_processes | default(omit) }}"
+        processes_on_terminals: "{{ comprehensive_logs_current_report.processes_on_terminals | default(omit) }}"
+        exclude_session_leaders: "{{ comprehensive_logs_current_report.exclude_session_leaders | default(omit) }}"
+        exclude_kernel: "{{ comprehensive_logs_current_report.exclude_kernel | default(omit) }}"
+        full_list: "{{ comprehensive_logs_current_report.full_list | default(omit) }}"
+        long_list: "{{ comprehensive_logs_current_report.long_list | default(omit) }}"
+        kernel_processes: "{{ comprehensive_logs_current_report.kernel_processes | default(omit) }}"
+        kernel_threads_processes: "{{ comprehensive_logs_current_report.kernel_threads_processes | default(omit) }}"
+        all_64bit: "{{ comprehensive_logs_current_report.all_64bit | default(omit) }}"
+        no_thread_stats: "{{ comprehensive_logs_current_report.no_thread_stats | default(omit) }}"
+        groups: "{{ comprehensive_logs_current_report.groups | default(omit) }}"
+        process_groups: "{{ comprehensive_logs_current_report.process_groups | default(omit) }}"
+        pids: "{{ comprehensive_logs_current_report.pids | default(omit) }}"
+        descendants: "{{ comprehensive_logs_current_report.descendants | default(omit) }}"
+        ttys: "{{ comprehensive_logs_current_report.ttys | default(omit) }}"
+        users_in_current_env: "{{ comprehensive_logs_current_report.users_in_current_env | default(omit) }}"
+        all_users: "{{ comprehensive_logs_current_report.all_users | default(omit) }}"
+        alt_name_list: "{{ comprehensive_logs_current_report.alt_name_list | default(omit) }}"
+        output_format: "{{ comprehensive_logs_current_report.output_format | default(omit) }}"
+        sysv_format: "{{ comprehensive_logs_current_report.sysv_format | default(omit) }}"
+        project: "{{ comprehensive_logs_current_report.project | default(omit) }}"
+        full_names: "{{ comprehensive_logs_current_report.full_names | default(omit) }}"
+        page_sizes_settings: "{{ comprehensive_logs_current_report.page_sizes_settings | default(omit) }}"
+        tree_pid: "{{ comprehensive_logs_current_report.tree_pid | default(omit) }}"
+        recorded_output: "{{ comprehensive_logs_collection_dir_path }}/ps/{{ comprehensive_logs_current_report.name }}.txt"
+        concatenated_output: false
+      loop: "{{ comprehensive_logs_ps_reports }}"
+      loop_control:
+        loop_var: comprehensive_logs_current_report
+        label: "{{ comprehensive_logs_current_report.name }}"
+
+  rescue:
+    - name: Record the failure of ps and continue with the next module
+      ansible.builtin.include_tasks: record_failure.yml
+      vars:
+        comprehensive_logs_failed_module_name: ps

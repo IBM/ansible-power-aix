@@ -1,0 +1,69 @@
+---
+############################################################
+# FILE    : collect_lparstat.yml
+# PURPOSE : collect the LPAR configuration and statistics with the ibm.power_aix.lparstat module.
+# CALLED  : from tasks/main.yml, step 4, when lparstat is in comprehensive_logs_modules_to_collect.
+# INPUT   : comprehensive_logs_lparstat_reports, the list of reports (see defaults/main.yml).
+# OUTPUT  : one file per report: <collection_dir>/lparstat/<report name>.txt
+#           and <collection_dir>/lparstat/<report name>.xml when the report sets export_xml.
+#
+# HOW THE REPORTS ARE RUN
+# - The task runs once per report (loop). The current report is comprehensive_logs_current_report.
+# - Each module option takes its value from the current report.
+#   'default(omit)' means: when the report does not set this option, the option is not passed,
+#   so the module uses its own default value.
+#   Example: report {name: lparstat_config, config_info: true} runs 'lparstat -i'.
+# - recorded_output and concatenated_output are always set by the role:
+#   the module writes its output into the report file, and concatenated_output: false
+#   overwrites that file, so a re-run never adds the same output twice.
+# - output_file is also set by the role, so the .xml file is written inside the collection
+#   and is part of the archive.
+# - These module options are not accepted in a report (refused by meta/argument_specs.yml):
+#     reset_once: resets the I/O memory entitlement high water mark (-r)
+#     reset_each_interval: resets the I/O memory entitlement high water mark at each interval (-R)
+#
+# ERROR HANDLING
+# - The task is inside a 'block'. When one report fails, the other reports still run,
+#   because a loop always finishes all its items. Then the 'rescue' section records
+#   the failure (record_failure.yml) and the role continues with the next module.
+############################################################
+
+- name: Collect the lparstat reports
+  block:
+    - name: Run ibm.power_aix.lparstat once for each report and write its output to <report name>.txt
+      ibm.power_aix.lparstat:
+        config_info: "{{ comprehensive_logs_current_report.config_info | default(omit) }}"
+        wpar_output: "{{ comprehensive_logs_current_report.wpar_output | default(omit) }}"
+        service_info: "{{ comprehensive_logs_current_report.service_info | default(omit) }}"
+        energy_tuning: "{{ comprehensive_logs_current_report.energy_tuning | default(omit) }}"
+        micro_partition: "{{ comprehensive_logs_current_report.micro_partition | default(omit) }}"
+        utilization: "{{ comprehensive_logs_current_report.utilization | default(omit) }}"
+        security_mode: "{{ comprehensive_logs_current_report.security_mode | default(omit) }}"
+        detailed_cpu_stats: "{{ comprehensive_logs_current_report.detailed_cpu_stats | default(omit) }}"
+        memory_stats: "{{ comprehensive_logs_current_report.memory_stats | default(omit) }}"
+        io_memory_pools: "{{ comprehensive_logs_current_report.io_memory_pools | default(omit) }}"
+        page_coalescing: "{{ comprehensive_logs_current_report.page_coalescing | default(omit) }}"
+        page_coalescing_wide: "{{ comprehensive_logs_current_report.page_coalescing_wide | default(omit) }}"
+        hypervisor_stat_long: "{{ comprehensive_logs_current_report.hypervisor_stat_long | default(omit) }}"
+        hypervisor_stat_short: "{{ comprehensive_logs_current_report.hypervisor_stat_short | default(omit) }}"
+        export_xml: "{{ comprehensive_logs_current_report.export_xml | default(omit) }}"
+        output_file: >-
+          {{ (comprehensive_logs_collection_dir_path + '/lparstat/' + comprehensive_logs_current_report.name + '.xml')
+             if (comprehensive_logs_current_report.export_xml | default(false) | bool) else omit }}
+        spurr_based_metrics: "{{ comprehensive_logs_current_report.spurr_based_metrics | default(omit) }}"
+        spurr_based_metrics_wide: "{{ comprehensive_logs_current_report.spurr_based_metrics_wide | default(omit) }}"
+        timestamp: "{{ comprehensive_logs_current_report.timestamp | default(omit) }}"
+        interval: "{{ comprehensive_logs_current_report.interval | default(omit) }}"
+        count: "{{ comprehensive_logs_current_report.count | default(omit) }}"
+        recorded_output: "{{ comprehensive_logs_collection_dir_path }}/lparstat/{{ comprehensive_logs_current_report.name }}.txt"
+        concatenated_output: false
+      loop: "{{ comprehensive_logs_lparstat_reports }}"
+      loop_control:
+        loop_var: comprehensive_logs_current_report
+        label: "{{ comprehensive_logs_current_report.name }}"
+
+  rescue:
+    - name: Record the failure of lparstat and continue with the next module
+      ansible.builtin.include_tasks: record_failure.yml
+      vars:
+        comprehensive_logs_failed_module_name: lparstat

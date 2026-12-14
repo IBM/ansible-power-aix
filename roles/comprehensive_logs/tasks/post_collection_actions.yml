@@ -1,0 +1,40 @@
+---
+############################################################
+# FILE    : post_collection_actions.yml
+# PURPOSE : reset the adapter statistics after the collection (entstat -r and fcstat -z).
+#           This is the only part of the role that changes the target.
+# CALLED  : from tasks/main.yml, step 6, only when ALL of these are true:
+#           - comprehensive_logs_reset_adapter_stats_after_collection is true,
+#           - the archive is saved (step 5 is done),
+#           - every module was collected without error,
+#           - this is a new collection (inside the idempotency guard),
+#             so a second run never resets the counters again.
+# INPUT   : comprehensive_logs_ethernet_adapters_to_collect (from collect_entstat.yml),
+#           comprehensive_logs_fc_adapters_to_collect (from collect_fcstat.yml).
+#           Only the adapters that were collected are reset.
+#
+# NOTE: the entstat and fcstat modules report changed=false, but the counters
+# are reset, so 'changed_when: true' reports the change honestly.
+############################################################
+
+- name: Reset the statistics of each collected Ethernet adapter (entstat -r)
+  ibm.power_aix.entstat:
+    device_name: "{{ comprehensive_logs_current_ethernet_adapter }}"
+    reset_stats: true
+    concatenated_output: false
+  changed_when: true
+  loop: "{{ comprehensive_logs_ethernet_adapters_to_collect | default([]) }}"
+  loop_control:
+    loop_var: comprehensive_logs_current_ethernet_adapter
+  when: "'entstat' in comprehensive_logs_selected_module_names"
+
+- name: Reset the statistics of each collected Fibre Channel adapter (fcstat -z)
+  ibm.power_aix.fcstat:
+    device_name: "{{ comprehensive_logs_current_fc_adapter }}"
+    reset_stats: true
+    concatenated_output: false
+  changed_when: true
+  loop: "{{ comprehensive_logs_fc_adapters_to_collect | default([]) }}"
+  loop_control:
+    loop_var: comprehensive_logs_current_fc_adapter
+  when: "'fcstat' in comprehensive_logs_selected_module_names"

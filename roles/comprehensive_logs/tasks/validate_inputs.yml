@@ -1,0 +1,112 @@
+---
+############################################################
+# FILE    : validate_inputs.yml
+# PURPOSE : stop the role early, before anything is written on the target,
+#           when the user variables are wrong.
+# CALLED  : from tasks/main.yml, step 1, at every run.
+#
+# NOTE: meta/argument_specs.yml already checks, before the first task runs:
+#   - the type of each variable (for example a number where a number is expected),
+#   - misspelled options in the reports,
+#   - options the role refuses (they are simply not declared there).
+# This file checks only what argument_specs.yml cannot check.
+############################################################
+
+- name: Fail if no module is selected in comprehensive_logs_modules_to_collect
+  ansible.builtin.fail:
+    msg: >-
+      comprehensive_logs_modules_to_collect is empty.
+      Select at least one of: {{ comprehensive_logs_supported_modules | join(', ') }}
+  when: comprehensive_logs_modules_to_collect | length == 0
+
+- name: Fail if comprehensive_logs_target_output_dir is not an absolute path
+  ansible.builtin.fail:
+    msg: "comprehensive_logs_target_output_dir must be an absolute path (start with /), got '{{ comprehensive_logs_target_output_dir }}'"
+  when: comprehensive_logs_target_output_dir is not match('^/.+')
+
+- name: Fail if comprehensive_logs_collection_name has characters not allowed in a file name
+  ansible.builtin.fail:
+    msg: >-
+      comprehensive_logs_collection_name '{{ comprehensive_logs_collection_name }}' can only contain
+      letters, digits, '_', '-' and '.', because it is used as a file name.
+  when: comprehensive_logs_collection_name is not match(comprehensive_logs_safe_file_name_pattern)
+
+- name: Fail if the sample interval or the sample count is lower than 1
+  ansible.builtin.fail:
+    msg: "comprehensive_logs_sample_interval_seconds and comprehensive_logs_sample_count must be 1 or more."
+  when: >-
+    (comprehensive_logs_sample_interval_seconds | int) < 1
+    or (comprehensive_logs_sample_count | int) < 1
+
+- name: Fail if traceroute is selected but no host to trace is given
+  ansible.builtin.fail:
+    msg: "traceroute is in comprehensive_logs_modules_to_collect, but comprehensive_logs_traceroute_target_hosts is empty."
+  when:
+    - "'traceroute' in comprehensive_logs_modules_to_collect"
+    - comprehensive_logs_traceroute_target_hosts | length == 0
+
+############################################################
+# REPORT NAMES
+# Each report name becomes a file name: <collection_dir>/<module>/<name>.txt
+# So a report name must be safe as a file name, and unique inside its module
+# (two reports with the same name would write the same file).
+############################################################
+
+# The six report lists are grouped in one list, so the three checks below
+# can loop over them instead of repeating each check six times.
+- name: Group the report lists of the six report modules for the checks below
+  ansible.builtin.set_fact:
+    comprehensive_logs_report_lists_by_module:
+      - {module_name: errpt, reports: "{{ comprehensive_logs_errpt_reports }}"}
+      - {module_name: vmstat, reports: "{{ comprehensive_logs_vmstat_reports }}"}
+      - {module_name: iostat, reports: "{{ comprehensive_logs_iostat_reports }}"}
+      - {module_name: lparstat, reports: "{{ comprehensive_logs_lparstat_reports }}"}
+      - {module_name: netstat, reports: "{{ comprehensive_logs_netstat_reports }}"}
+      - {module_name: ps, reports: "{{ comprehensive_logs_ps_reports }}"}
+
+# map(attribute='name') takes the 'name' of every report,
+# reject('match', pattern) keeps only the names that do NOT match the safe pattern.
+- name: Fail if a report name has characters not allowed in a file name
+  ansible.builtin.fail:
+    msg: >-
+      Report names of {{ comprehensive_logs_current_report_list.module_name }} can only contain
+      letters, digits, '_', '-' and '.'. Wrong names:
+      {{ comprehensive_logs_current_report_list.reports | map(attribute='name')
+         | reject('match', comprehensive_logs_safe_file_name_pattern) | list }}
+  when:
+    - comprehensive_logs_current_report_list.module_name in comprehensive_logs_modules_to_collect
+    - comprehensive_logs_current_report_list.reports | map(attribute='name')
+      | reject('match', comprehensive_logs_safe_file_name_pattern) | list | length > 0
+  loop: "{{ comprehensive_logs_report_lists_by_module }}"
+  loop_control:
+    loop_var: comprehensive_logs_current_report_list
+    label: "{{ comprehensive_logs_current_report_list.module_name }}"
+
+# When names are unique, the number of unique names equals the number of reports.
+- name: Fail if two reports of the same module have the same name
+  ansible.builtin.fail:
+    msg: >-
+      Report names of {{ comprehensive_logs_current_report_list.module_name }} must be unique.
+      Names used: {{ comprehensive_logs_current_report_list.reports | map(attribute='name') | list }}
+  when:
+    - comprehensive_logs_current_report_list.module_name in comprehensive_logs_modules_to_collect
+    - (comprehensive_logs_current_report_list.reports | map(attribute='name') | unique | list | length)
+      != (comprehensive_logs_current_report_list.reports | length)
+  loop: "{{ comprehensive_logs_report_lists_by_module }}"
+  loop_control:
+    loop_var: comprehensive_logs_current_report_list
+    label: "{{ comprehensive_logs_current_report_list.module_name }}"
+
+- name: Fail if a selected module has an empty report list
+  ansible.builtin.fail:
+    msg: >-
+      {{ comprehensive_logs_current_report_list.module_name }} is in comprehensive_logs_modules_to_collect, but
+      comprehensive_logs_{{ comprehensive_logs_current_report_list.module_name }}_reports is empty.
+      Add a report, or remove the module from comprehensive_logs_modules_to_collect.
+  when:
+    - comprehensive_logs_current_report_list.module_name in comprehensive_logs_modules_to_collect
+    - comprehensive_logs_current_report_list.reports | length == 0
+  loop: "{{ comprehensive_logs_report_lists_by_module }}"
+  loop_control:
+    loop_var: comprehensive_logs_current_report_list
+    label: "{{ comprehensive_logs_current_report_list.module_name }}"

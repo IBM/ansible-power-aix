@@ -1,0 +1,27 @@
+---
+galaxy_info:
+  role_name: comprehensive_logs
+  author: >
+    AIX Development Team (@vivekpandeyibm)
+  description: >
+    Ansible role to collect comprehensive AIX logs and statistics (errpt, vmstat, iostat,
+    lparstat, netstat, ps, entstat, fcstat, traceroute) into one archive.
+    Supported on AIX 7.1, 7.2 and 7.3.
+  company: IBM
+  standalone: false
+  license: GPL-3.0-only
+
+  min_ansible_version: "2.14"
+
+  platforms:
+    - name: AIX
+      versions:
+        - all
+
+  galaxy_tags:
+    - aix
+    - logs
+    - monitoring
+    - performance
+
+dependencies: []

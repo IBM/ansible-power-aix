@@ -1,0 +1,71 @@
+---
+############################################################
+# FILE    : prepare_collection.yml
+# PURPOSE : prepare the AIX target before the collection.
+#           1. Create the base output directory.
+#           2. Verify there is enough free space in it.
+#           3. Create a clean collection directory, with one sub-directory per selected module.
+# CALLED  : from tasks/main.yml, step 3, only when a new collection is needed.
+# OUTPUT  : <comprehensive_logs_target_output_dir>/<collection_name>/<module>/ directories.
+############################################################
+
+- name: Create the base output directory on the target if it does not exist
+  ansible.builtin.file:
+    path: "{{ comprehensive_logs_target_output_dir }}"
+    state: directory
+    mode: "{{ comprehensive_logs_directory_mode }}"
+
+############################################################
+# NOTE: free space check with 'df -m'. Example of AIX output:
+#
+#   Filesystem    MB blocks      Free %Used    Iused %Iused Mounted on
+#   /dev/hd9var     2048.00   1803.71   12%     1123     1% /var
+#
+# stdout_lines[1] is the second line (the file system line),
+# split() cuts it into columns, and [2] is the third column: Free (1803.71 MB).
+############################################################
+
+# changed_when: false tells Ansible this command only reads information, it never changes the target.
+- name: Get the free space of the output directory with df -m
+  ansible.builtin.command:
+    cmd: "df -m {{ comprehensive_logs_target_output_dir }}"
+  register: comprehensive_logs_df_command_output
+  changed_when: false
+
+- name: Read the free space in MB from the df -m output
+  ansible.builtin.set_fact:
+    comprehensive_logs_available_free_space_mb: "{{ comprehensive_logs_df_command_output.stdout_lines[1].split()[2] | int }}"
+
+- name: Fail if the free space is lower than comprehensive_logs_min_free_space_mb
+  ansible.builtin.fail:
+    msg: >-
+      Not enough space in {{ comprehensive_logs_target_output_dir }}:
+      {{ comprehensive_logs_available_free_space_mb }} MB free,
+      {{ comprehensive_logs_min_free_space_mb }} MB needed (comprehensive_logs_min_free_space_mb).
+  when: (comprehensive_logs_available_free_space_mb | int) < (comprehensive_logs_min_free_space_mb | int)
+
+############################################################
+# NOTE: a run that was interrupted (for example a lost connection) can leave
+# report files behind. They are removed first, so the new archive holds only
+# the reports of this run.
+############################################################
+
+- name: Remove the report files left by an earlier interrupted run of this collection
+  ansible.builtin.file:
+    path: "{{ comprehensive_logs_collection_dir_path }}"
+    state: absent
+
+- name: Create the collection directory on the target
+  ansible.builtin.file:
+    path: "{{ comprehensive_logs_collection_dir_path }}"
+    state: directory
+    mode: "{{ comprehensive_logs_directory_mode }}"
+
+- name: Create one sub-directory per selected module, for example vmstat/ and iostat/
+  ansible.builtin.file:
+    path: "{{ comprehensive_logs_collection_dir_path }}/{{ comprehensive_logs_current_module_dir_name }}"
+    state: directory
+    mode: "{{ comprehensive_logs_directory_mode }}"
+  loop: "{{ comprehensive_logs_selected_module_names }}"
+  loop_control:
+    loop_var: comprehensive_logs_current_module_dir_name

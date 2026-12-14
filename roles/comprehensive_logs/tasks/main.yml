@@ -1,0 +1,165 @@
+# Copyright (c) IBM Corporation 2026
+---
+############################################################
+# ROLE: comprehensive_logs
+#
+# Collects AIX logs and statistics with the ibm.power_aix modules
+# errpt, vmstat, iostat, lparstat, netstat, ps, entstat, fcstat and traceroute,
+# writes every report to a file on the target, packs all the files into one
+# archive <collection_name>.tar.gz and copies it to the controller node.
+#
+# TASKS THAT WILL BE PERFORMED
+# 1. Validate the role variables.
+#    (Types and allowed options are already checked by meta/argument_specs.yml.)
+# 2. Check if this collection was already taken: if the archive exists, stop here.
+#    This is the idempotency guard, a second run with the same name changes nothing.
+# 3. Prepare the target: free space check and output directories.
+# 4. Run every selected module and write each report to a file.
+#    A module that fails is recorded and the next module still runs.
+# 5. Write the summary file, create the archive and fetch it to the controller.
+# 6. Optional: reset the adapter statistics (only if every module succeeded).
+# 7. Report the result, and fail at the end if requested when a module failed.
+#
+# NOTE: this file only decides the ORDER of the steps.
+# The commands are run by the other task files, one file per step.
+############################################################
+
+############################################################
+# STEP 1: VALIDATE THE ROLE VARIABLES
+############################################################
+
+# import_tasks reads validate_inputs.yml and runs its tasks here, as if they were written in this file.
+- name: Validate the role variables before anything is written on the target
+  ansible.builtin.import_tasks: validate_inputs.yml
+
+# NOTE: the default collection name contains today's date ({{ now() }}).
+# Ansible evaluates a variable again each time it is used, so the date could change
+# if the run crosses midnight. set_fact stores the value once, and every later
+# task uses this frozen name.
+- name: Freeze the collection name for the whole run
+  ansible.builtin.set_fact:
+    comprehensive_logs_frozen_collection_name: "{{ comprehensive_logs_collection_name }}"
+
+# set_fact creates variables that the next tasks can use.
+# The result lists start empty at every run of the role.
+- name: Set the paths of the collection and empty the result lists of this run
+  ansible.builtin.set_fact:
+    comprehensive_logs_collection_dir_path: "{{ comprehensive_logs_target_output_dir }}/{{ comprehensive_logs_frozen_collection_name }}"
+    comprehensive_logs_archive_file_path: "{{ comprehensive_logs_target_output_dir }}/{{ comprehensive_logs_frozen_collection_name }}.tar.gz"
+    comprehensive_logs_selected_module_names: "{{ comprehensive_logs_modules_to_collect | unique }}"
+    comprehensive_logs_controller_archive_path: "not fetched"
+    comprehensive_logs_failed_module_names: []
+    comprehensive_logs_failure_messages: []
+
+############################################################
+# STEP 2: IDEMPOTENCY GUARD
+# The archive of the collection is the proof that this collection was already taken.
+#   archive missing                          -> collect
+#   archive present                          -> do nothing, changed=0
+#   archive present + force_collection true  -> collect again and replace it
+############################################################
+
+# 'register' saves the result of a task into a variable, here: does the archive exist?
+- name: Check if the archive of this collection already exists on the target
+  ansible.builtin.stat:
+    path: "{{ comprehensive_logs_archive_file_path }}"
+  register: comprehensive_logs_archive_stat_result
+
+- name: Decide if a new collection is needed (archive missing, or a forced collection requested)
+  ansible.builtin.set_fact:
+    comprehensive_logs_is_new_collection_needed: >-
+      {{ (not comprehensive_logs_archive_stat_result.stat.exists)
+         or (comprehensive_logs_force_collection | bool) }}
+
+# 'when' runs the task only if the condition is true.
+- name: Report that this collection was already taken and nothing is done
+  ansible.builtin.debug:
+    msg: >-
+      The collection already exists at {{ comprehensive_logs_archive_file_path }}. Nothing to do.
+      To collect again, set comprehensive_logs_force_collection to true
+      or use another comprehensive_logs_collection_name.
+  when: not (comprehensive_logs_is_new_collection_needed | bool)
+
+# NOTE: the collection modules do not support check mode (ansible-playbook --check),
+# so in check mode the role stops here, after the validation of the variables.
+- name: Report what would be collected, because check mode does not write anything
+  ansible.builtin.debug:
+    msg: >-
+      Check mode: the modules {{ comprehensive_logs_selected_module_names | join(', ') }}
+      would be collected into {{ comprehensive_logs_archive_file_path }}.
+  when:
+    - comprehensive_logs_is_new_collection_needed | bool
+    - ansible_check_mode
+
+############################################################
+# STEPS 3 TO 6: COLLECT, PACKAGE AND FETCH
+# A 'block' groups tasks under one 'when': all of them run only if
+# a new collection is needed and the run is not in check mode.
+############################################################
+
+- name: Collect the logs, because this collection was not taken yet
+  when:
+    - comprehensive_logs_is_new_collection_needed | bool
+    - not ansible_check_mode
+  block:
+    # NOTE: the tar task in package_and_fetch.yml is skipped when the archive exists
+    # ('creates' argument), so the old archive of a forced collection is removed first.
+    # When the archive does not exist, this task changes nothing.
+    - name: Remove the old archive of this collection, for a forced collection
+      ansible.builtin.file:
+        path: "{{ comprehensive_logs_archive_file_path }}"
+        state: absent
+
+    # STEP 3
+    - name: Prepare the target (free space check and output directories)
+      ansible.builtin.import_tasks: prepare_collection.yml
+
+    # STEP 4
+    # include_tasks with a loop runs collect_<module>.yml once for each selected module,
+    # for example collect_vmstat.yml, then collect_iostat.yml.
+    # loop_var gives a clear name to the current item of the loop.
+    # Each collect file has its own block/rescue, so a failing module does not stop this loop.
+    - name: Run the collection tasks of every selected module
+      ansible.builtin.include_tasks: "collect_{{ comprehensive_logs_current_module_name }}.yml"
+      loop: "{{ comprehensive_logs_selected_module_names }}"
+      loop_control:
+        loop_var: comprehensive_logs_current_module_name
+
+    # STEP 5
+    - name: Write the summary, create the archive and fetch it to the controller
+      ansible.builtin.import_tasks: package_and_fetch.yml
+
+    # STEP 6
+    # NOTE: never reset what was not saved. The reset runs only when the user asked for it
+    # and every module was collected without error.
+    - name: Reset the adapter statistics after the collection, when requested
+      ansible.builtin.import_tasks: post_collection_actions.yml
+      when:
+        - comprehensive_logs_reset_adapter_stats_after_collection | bool
+        - comprehensive_logs_failed_module_names | length == 0
+
+    # STEP 7
+    - name: Report the result of the collection
+      ansible.builtin.debug:
+        msg:
+          - "Archive on the target: {{ comprehensive_logs_archive_file_path }}"
+          - "Archive on the controller: {{ comprehensive_logs_controller_archive_path }}"
+          - "Modules collected: {{ comprehensive_logs_selected_module_names | reject('in', comprehensive_logs_failed_module_names) | join(', ') or 'none' }}"
+          - "Modules failed: {{ comprehensive_logs_failed_module_names | join(', ') or 'none' }}"
+          - "Failure details: {{ comprehensive_logs_failure_messages | join(' | ') or 'none' }}"
+
+############################################################
+# STEP 7: FAIL AT THE END, ONLY WHEN THE USER ASKED FOR IT
+# The archive is already saved and fetched at this point, so nothing collected is lost.
+############################################################
+
+- name: Fail because one or more modules failed and comprehensive_logs_fail_on_module_error is true
+  ansible.builtin.fail:
+    msg: >-
+      The collection finished with errors in: {{ comprehensive_logs_failed_module_names | join(', ') }}.
+      The collected reports are saved in {{ comprehensive_logs_archive_file_path }}.
+  when:
+    - comprehensive_logs_is_new_collection_needed | bool
+    - not ansible_check_mode
+    - comprehensive_logs_fail_on_module_error | bool
+    - comprehensive_logs_failed_module_names | length > 0

@@ -1,0 +1,72 @@
+---
+############################################################
+# FILE    : collect_netstat.yml
+# PURPOSE : collect the network statistics with the ibm.power_aix.netstat module.
+# CALLED  : from tasks/main.yml, step 4, when netstat is in comprehensive_logs_modules_to_collect.
+# INPUT   : comprehensive_logs_netstat_reports, the list of reports (see defaults/main.yml).
+# OUTPUT  : one file per report: <collection_dir>/netstat/<report name>.txt
+#           and <collection_dir>/netstat/<report name>.ras when the report sets ras_artifacts.
+#
+# HOW THE REPORTS ARE RUN
+# - The task runs once per report (loop). The current report is comprehensive_logs_current_report.
+# - Each module option takes its value from the current report.
+#   'default(omit)' means: when the report does not set this option, the option is not passed,
+#   so the module uses its own default value.
+#   Example: report {name: netstat_routes, routing_table: true, numeric_network_address: true} runs 'netstat -n -r'.
+# - recorded_output and concatenated_output are always set by the role:
+#   the module writes its output into the report file, and concatenated_output: false
+#   overwrites that file, so a re-run never adds the same output twice.
+# - ras_file is also set by the role, so the .ras file is written inside the collection
+#   and is part of the archive.
+# - These module options are not accepted in a report (refused by meta/argument_specs.yml):
+#     clear_stats: clears the network statistics (-Z)
+#     interactive_mode: waits for keyboard input (-w)
+#
+# ERROR HANDLING
+# - The task is inside a 'block'. When one report fails, the other reports still run,
+#   because a loop always finishes all its items. Then the 'rescue' section records
+#   the failure (record_failure.yml) and the role continues with the next module.
+############################################################
+
+- name: Collect the netstat reports
+  block:
+    - name: Run ibm.power_aix.netstat once for each report and write its output to <report name>.txt
+      ibm.power_aix.netstat:
+        numeric_network_address: "{{ comprehensive_logs_current_report.numeric_network_address | default(omit) }}"
+        pcb_address: "{{ comprehensive_logs_current_report.pcb_address | default(omit) }}"
+        all_sockets_state: "{{ comprehensive_logs_current_report.all_sockets_state | default(omit) }}"
+        socket_options: "{{ comprehensive_logs_current_report.socket_options | default(omit) }}"
+        routing_table: "{{ comprehensive_logs_current_report.routing_table | default(omit) }}"
+        show_route_details: "{{ comprehensive_logs_current_report.show_route_details | default(omit) }}"
+        packet_counts: "{{ comprehensive_logs_current_report.packet_counts | default(omit) }}"
+        display_configured_interfaces: "{{ comprehensive_logs_current_report.display_configured_interfaces | default(omit) }}"
+        interface_name: "{{ comprehensive_logs_current_report.interface_name | default(omit) }}"
+        protocol: "{{ comprehensive_logs_current_report.protocol | default(omit) }}"
+        memory_stats: "{{ comprehensive_logs_current_report.memory_stats | default(omit) }}"
+        mbuf_pool_stats: "{{ comprehensive_logs_current_report.mbuf_pool_stats | default(omit) }}"
+        protocol_stats: "{{ comprehensive_logs_current_report.protocol_stats | default(omit) }}"
+        concise_protocol_stats: "{{ comprehensive_logs_current_report.concise_protocol_stats | default(omit) }}"
+        domain_sockets: "{{ comprehensive_logs_current_report.domain_sockets | default(omit) }}"
+        display_adapter_statistics: "{{ comprehensive_logs_current_report.display_adapter_statistics | default(omit) }}"
+        virtual_interface_and_multicast: "{{ comprehensive_logs_current_report.virtual_interface_and_multicast | default(omit) }}"
+        ras_artifacts: "{{ comprehensive_logs_current_report.ras_artifacts | default(omit) }}"
+        ras_file: >-
+          {{ (comprehensive_logs_collection_dir_path + '/netstat/' + comprehensive_logs_current_report.name + '.ras')
+             if (comprehensive_logs_current_report.ras_artifacts | default('') | length > 0) else omit }}
+        ras_suppress_nonzero: "{{ comprehensive_logs_current_report.ras_suppress_nonzero | default(omit) }}"
+        address_family: "{{ comprehensive_logs_current_report.address_family | default(omit) }}"
+        interval: "{{ comprehensive_logs_current_report.interval | default(omit) }}"
+        count: "{{ comprehensive_logs_current_report.count | default(omit) }}"
+        cache_stats: "{{ comprehensive_logs_current_report.cache_stats | default(omit) }}"
+        recorded_output: "{{ comprehensive_logs_collection_dir_path }}/netstat/{{ comprehensive_logs_current_report.name }}.txt"
+        concatenated_output: false
+      loop: "{{ comprehensive_logs_netstat_reports }}"
+      loop_control:
+        loop_var: comprehensive_logs_current_report
+        label: "{{ comprehensive_logs_current_report.name }}"
+
+  rescue:
+    - name: Record the failure of netstat and continue with the next module
+      ansible.builtin.include_tasks: record_failure.yml
+      vars:
+        comprehensive_logs_failed_module_name: netstat
