@@ -1,0 +1,35 @@
+---
+# Demo rulebook for the aix_failed_login_watch event source.
+# Run:  ansible-rulebook --rulebook rulebooks/demo_failed_logins.yml -i inventory --verbose
+- name: Watch failed logins on AIX
+  hosts: localhost
+  sources:
+    - ibm.power_aix.aix_failed_login_watch:
+        hosts:
+          - host: "{{ AIX_HOST }}"
+            username: root
+            key_path: "{{ SSH_KEY_PATH }}"
+        interval: 10
+        threshold: 1
+  rules:
+    - name: Failed login
+      condition: event.action == "failed_login" and event.retries_exceeded == false
+      action:
+        debug:
+          msg: >-
+            {{ event.user }} on {{ event.host }}: {{ event.new_failures }} new failed login(s),
+            total {{ event.count }}/{{ event.loginretries }}, from {{ event.remote_host }} ({{ event.tty }})
+
+    - name: User locked out by failed logins
+      condition: event.action == "failed_login" and event.retries_exceeded == true
+      action:
+        debug:
+          msg: >-
+            LOCKED OUT: {{ event.user }} on {{ event.host }} reached loginretries={{ event.loginretries }}
+            after {{ event.count }} failures, last from {{ event.remote_host }}
+
+    - name: Monitoring problem
+      condition: event.severity is defined and event.severity == "error"
+      action:
+        debug:
+          msg: "Cannot monitor {{ event.host }}: {{ event.error }}"
