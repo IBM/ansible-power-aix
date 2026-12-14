@@ -311,7 +311,7 @@ def build_entry(record: dict[str, str]) -> dict[str, Any]:
         "count": count,
         "loginretries": retries,
         "locked": record.get("account_locked", "").strip().lower() in TRUE_VALUES,
-        "retries_exceeded": retries > 0 and count >= retries,
+        "retries_exceeded": 0 < retries <= count,
         "last_attempt": to_iso(epoch),
         "last_attempt_epoch": epoch,
         "tty": record.get("tty_last_unsuccessful_login", ""),
@@ -572,7 +572,7 @@ if __name__ == "__main__":
     import getpass
     import json
 
-    class MockQueue:
+    class MockQueue:  # pylint: disable=too-few-public-methods
         """Print events instead of sending them to ansible-rulebook."""
 
         async def put(self, event: dict[str, Any]) -> None:

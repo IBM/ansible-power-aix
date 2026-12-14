@@ -8,10 +8,24 @@ __metaclass__ = type
 import asyncio
 import importlib.util
 import os
+import sys
 import unittest
 from unittest import mock
 
-import paramiko # pylint: disable=import-error
+try:
+    import paramiko
+except ImportError:
+    paramiko = mock.MagicMock()
+
+    class SSHException(Exception):
+        pass
+
+    class AuthenticationException(SSHException):
+        pass
+
+    paramiko.SSHException = SSHException
+    paramiko.AuthenticationException = AuthenticationException
+    sys.modules["paramiko"] = paramiko
 
 PLUGIN_PATH = os.path.join(
     os.path.dirname(__file__), "..", "..", "..", "..", "extensions", "eda", "plugins", "event_source", "aix_failed_login_watch.py"
