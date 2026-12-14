@@ -1,0 +1,112 @@
+---
+# Detect orphaned and inactive user accounts and orphaned files on AIX,
+# write a Markdown report and optionally remediate the flagged accounts.
+- name: Detect orphaned and inactive accounts and files on AIX
+  hosts: "{{ host_name }}"
+  gather_facts: false
+  become: true
+  vars:
+    host_name: all
+    # Days since last login after which an account is considered inactive
+    inactive_days: 90
+    # Directories scanned for files owned by an undefined UID/GID; [] disables the scan
+    scan_paths:
+      - /home
+    # Extra usernames to skip (standard AIX system accounts and UID < 100 are always skipped)
+    exclude_users: []
+    # report | lock | disable_shell | lock_and_disable
+    remediation: report
+    report_dest: /var/security/reports/orphaned_accounts_report.md
+    fetch_report: true
+    control_node_report_dir: /tmp/orphaned_reports
+
+  tasks:
+    - name: Detect orphaned and inactive accounts
+      ibm.power_aix.aix_orphaned_account:
+        inactive_days: "{{ inactive_days }}"
+        check_orphaned_files: "{{ scan_paths }}"
+        exclude_users: "{{ exclude_users }}"
+      register: audit
+
+    - name: Display summary
+      ansible.builtin.debug:
+        msg:
+          - "Local users checked: {{ audit.summary.total_users_checked }}"
+          - "Flagged accounts: {{ audit.summary.flagged_users }}"
+          - "Flagged orphaned files: {{ audit.summary.flagged_orphaned_files }}"
+
+    - name: Create the report directory
+      ansible.builtin.file:
+        path: "{{ report_dest | dirname }}"
+        state: directory
+        mode: "0700"
+
+    - name: Write the Markdown report
+      ansible.builtin.copy:
+        dest: "{{ report_dest }}"
+        mode: "0600"
+        content: |
+          # AIX Orphaned Account and File Report
+
+          - Host: {{ inventory_hostname }}
+          - Generated: {{ now().strftime('%Y-%m-%d %H:%M:%S') }}
+          - Inactivity threshold: {{ inactive_days }} days
+          - Remediation action: `{{ remediation }}`
+          - Users checked: {{ audit.summary.total_users_checked }}
+          - Flagged accounts: {{ audit.summary.flagged_users }}
+          - Flagged orphaned files: {{ audit.summary.flagged_orphaned_files }}
+
+          ## Flagged accounts
+
+          {% if audit.orphaned_accounts | length > 0 %}
+          | Username | UID | Home | Shell | Last login | Days inactive | Locked | Reasons |
+          |---|---|---|---|---|---|---|---|
+          {% for u in audit.orphaned_accounts %}
+          {% set days = u.days_inactive if u.days_inactive is not none else 'N/A' %}
+          | {{ u.username }} | {{ u.uid }} | {{ u.home }} | {{ u.shell }} | {{ u.last_login_date }} | {{ days }} |
+          {{- ' ' }}{{ 'yes' if u.account_locked else 'no' }} | {{ u.reasons | join(', ') }} |
+          {% endfor %}
+          {% else %}
+          None.
+          {% endif %}
+
+          ## Orphaned files
+
+          {% if audit.orphaned_files | length > 0 %}
+          | Path | UID | GID | Type | Reason |
+          |---|---|---|---|---|
+          {% for f in audit.orphaned_files %}
+          | {{ f.path }} | {{ f.uid }} | {{ f.gid }} | {{ f.type }} | {{ f.reason }} |
+          {% endfor %}
+          {% else %}
+          None.
+          {% endif %}
+
+    - name: Fetch the report to the control node
+      ansible.builtin.fetch:
+        src: "{{ report_dest }}"
+        dest: "{{ control_node_report_dir }}/{{ inventory_hostname }}_orphaned_report.md"
+        flat: true
+      when: fetch_report | bool
+
+    - name: Lock flagged accounts
+      ibm.power_aix.user:
+        state: present
+        name: "{{ item.username }}"
+        attributes:
+          account_locked: "true"
+      loop: "{{ audit.orphaned_accounts }}"
+      loop_control:
+        label: "{{ item.username }}"
+      when: remediation in ['lock', 'lock_and_disable']
+
+    - name: Disable the login shell of flagged accounts
+      ibm.power_aix.user:
+        state: present
+        name: "{{ item.username }}"
+        attributes:
+          shell: /usr/bin/false
+      loop: "{{ audit.orphaned_accounts }}"
+      loop_control:
+        label: "{{ item.username }}"
+      when: remediation in ['disable_shell', 'lock_and_disable']
