@@ -72,13 +72,16 @@ options:
   save_report:
     description:
     - Specifies to save the FLRTVC report in file 'I(path)/flrtvc_<nim_client_name>.txt'.
+    - This is the compact report, or the full report when I(verbose=true).
     type: bool
     default: no
   verbose:
     description:
-    - Generate full FLRTVC reporting (verbose mode).
-    - It runs the FLRTVC script a second time to save the full report into file. So this option
-      impacts the execution performance.
+    - Generate full FLRTVC reporting (verbose mode) in the saved report.
+    - Only used together with I(save_report=true); without it this option has no effect.
+    - It runs the FLRTVC script a second time with the C(-v) flag to save the full report into the
+      file. So this option impacts the execution performance.
+    - The report returned in the results is always the compact one.
     type: bool
     default: no
   force:
@@ -1107,8 +1110,8 @@ def run_parser(module, machine, output, report):
         report  (str): The compact report
     """
     dict_rows = csv.DictReader(report, delimiter='|')
-    pattern = re.compile(r'^(http|https|ftp)://(aix.software.ibm.com|public.dhe.ibm.com)'
-                         r'/(aix/ifixes/.*?/|aix/efixes/security/.*?.tar)$')
+    pattern = re.compile(r'^(http|https|ftp)://(aix\.software\.ibm\.com|public\.dhe\.ibm\.com)'
+                         r'/(aix/ifixes/.*?/|aix/efixes/security/.*?\.tar)$')
     rows = []
     for row in dict_rows:
         rows.append(row['Download URL'])
@@ -1428,7 +1431,7 @@ def expand_targets(module, targets, nim_clients):
 
     for target in targets:
 
-        # Build target(s) from: range i.e. quimby[7:12]
+        # Build target(s) from: range i.e. <hostname>[7:12]
         rmatch = re.match(r"(\w+)\[(\d+):(\d+)\]", target)
         if rmatch:
             name = rmatch.group(1)
@@ -1442,7 +1445,7 @@ def expand_targets(module, targets, nim_clients):
                     clients.append(curr_name)
             continue
 
-        # Build target(s) from: val*. i.e. quimby*
+        # Build target(s) from: val*. i.e. <hostname>*
         rmatch = re.match(r"(\w+)\*$", target)
         if rmatch:
             name = rmatch.group(1)
@@ -1457,7 +1460,7 @@ def expand_targets(module, targets, nim_clients):
             clients = nim_clients
             continue
 
-        # Build target(s) from: quimby05 quimby08 quimby12
+        # Build target(s) from: <hostname> <hostname> <hostname>
         if (target in nim_clients) or (target == 'master'):
             clients.append(target)
 
