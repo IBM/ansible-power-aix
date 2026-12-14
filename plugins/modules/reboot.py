@@ -15,7 +15,11 @@ author:
 module: reboot
 short_description: Reboot AIX machines.
 description:
-- Reboot a machine and validate by runnning a test command once the system comes back up.
+- Reboot a machine and validate by running a test command once the system comes back up.
+- The reboot is started in the background with C(shutdown -Fr), so the task does not wait on the shutdown itself.
+- A reboot is confirmed only when the boot time reported by C(who -b) changes, after which I(test_command) is run.
+- If the boot time does not change within I(reboot_timeout), for example because C(/etc/rc.shutdown) or a subsystem
+  stop hangs, the task fails with C(rebooted=false).
 version_added: '1.1.0'
 requirements:
 - Python >= 3.6
@@ -25,17 +29,21 @@ requirements:
 options:
   pre_reboot_delay:
     description:
-      - Seconds to wait before reboot. Passed as a parameter to the reboot command.
+      - Seconds to wait on the Ansible controller before the reboot command is issued.
     type: int
     default: 0
   post_reboot_delay:
     description:
-      - Seconds to wait for validation after reboot command was successful
+      - Seconds to wait after the reboot command is issued, before validation starts.
+      - This wait is not counted in I(reboot_timeout).
     type: int
     default: 0
   reboot_timeout:
     description:
-      - Maximum seconds to wait for machine to reboot and respond to a test command.
+      - Maximum seconds to wait, after I(post_reboot_delay), for the machine to shut down, boot again
+        (detected by a change in the C(who -b) boot time) and respond to I(test_command).
+      - To put a limit on the whole task, including any hang of a single command, also set the task
+        level C(timeout) keyword.
     type: int
     default: 300
   test_command:
@@ -47,11 +55,17 @@ options:
 
 EXAMPLES = r'''
 - name: "Reboot a machine"
-  reboot:
+  ibm.power_aix.reboot:
     pre_reboot_delay: 20
     post_reboot_delay: 20
-    connect_timeout: 10
     reboot_timeout: 300
+
+- name: "Reboot a machine, with a limit on the whole task"
+  ibm.power_aix.reboot:
+    post_reboot_delay: 60
+    reboot_timeout: 900
+    test_command: "uptime"
+  timeout: 1200
 '''
 
 RETURN = r'''
@@ -60,16 +74,14 @@ msg:
     returned: always
     type: str
     sample: 'System has been rebooted SUCCESSFULLY'
-rc:
-    description: The return code.
-    returned: If the command failed.
-    type: int
-stdout:
-    description: The standard output.
-    returned: If the command failed.
+rebooted:
+    description: Whether the machine went down for the reboot.
+    returned: always
+    type: bool
+    sample: true
+elapsed:
+    description: Time taken by the task.
+    returned: always
     type: str
-stderr:
-    description: The standard error.
-    returned: If the command failed.
-    type: str
+    sample: '412 sec'
 '''
