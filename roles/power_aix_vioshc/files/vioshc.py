@@ -294,7 +294,7 @@ def get_nim_info(obj_name):
         if match:
             if match.group(1) not in info:
                 info[match.group(1)] = match.group(2)
-            elif type(info[match.group(1)]) is list:
+            elif isinstance(info[match.group(1)], list):
                 info[match.group(1)].append(match.group(2))
             else:
                 info[match.group(1)] = [info[match.group(1)]]

@@ -53,7 +53,6 @@ usage() {
 if [ $# -ne 2 ]
 then
     usage
-    exit 1
 fi
 
 mnt_path=$1
@@ -167,7 +166,7 @@ fi
 curr_time=$(date +%Y%m%d%H%M%S)
 mkdir -p /tmp/dnf-"$curr_time"
 tmppath=/tmp/dnf-"$curr_time"
-cd "$tmppath"
+cd "$tmppath" || { echo "Cannot change directory to $tmppath."; exit 1; }
 
 #aix_ver=`oslevel -s | awk -F- '{printf "%.1f",$1/1000}'`
 
@@ -203,12 +202,12 @@ fi
 rc=$?
 if [ $rc -eq 0 ]
 then
-    cd - >/dev/null 2>&1
+    cd - >/dev/null 2>&1 || cd / || exit 1
     rm -rf "$tmppath"
 elif [ $rc -ne 0 ]
 then
     echo "Please check the failure error, correct it and retry again."
-    cd ~
+    cd ~ || cd / || exit 1
     rm -rf "$tmppath"
     exit 1
 fi
