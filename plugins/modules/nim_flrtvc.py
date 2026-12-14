@@ -1034,6 +1034,7 @@ def run_flrtvc(module, output, machine, flrtvc_path, params, force):
     if os.path.exists(lslpp_file):
         os.remove(lslpp_file)
     run_lslpp(module, output, machine, lslpp_file)
+    wait_all()
 
     # Run 'emgr -lv3' on the remote machine and save to file
     emgr_file = os.path.join(workdir, f'emgr_{machine}.txt')
@@ -1081,8 +1082,7 @@ def run_flrtvc(module, output, machine, flrtvc_path, params, force):
         filename = os.path.join(params['dst_path'], f'flrtvc_{machine}.txt')
         with open(filename, mode='w', encoding="utf-8") as myfile:
             if params['verbose']:
-                cmd += ['-v']
-                cmd = ' '.join(cmd)
+                cmd += ' -v'
                 module.debug(f'{machine}: write flrtvc report to file, cmd "{cmd}"')
                 rc, stdout, stderr = module.run_command(cmd)
                 # quick fix as flrtvc.ksh returns 2 if vulnerabities with some fixes found
