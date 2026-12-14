@@ -1,0 +1,91 @@
+---
+# =============================================================================
+# This rulebook demonstrates Event-Driven Ansible (EDA) for monitoring
+# user account changes on AIX systems through the audit subsystem.
+#
+# PREREQUISITES on the AIX host:
+# - streammode = on in the start stanza of /etc/security/audit/config
+# - The 'users' class (USER_Change, USER_Create, USER_Remove, PASSWORD_Change)
+#   assigned to the users to watch in the users stanza
+# - Auditing started with 'audit start'
+#
+# FEATURES:
+# - Detects user creation and removal
+# - Detects user attribute changes
+# - Detects password changes
+# - Alerts when the audit stream cannot be read
+# =============================================================================
+
+- name: AIX Audit Events - User Account Monitoring
+  hosts: localhost
+
+  sources:
+    - ibm.power_aix.aix_audit_events:
+        hosts:
+          - host: x.x.x.x
+            username: root
+            key_path: <key_path>
+        events:
+          - USER_Create
+          - USER_Change
+          - USER_Remove
+          - PASSWORD_Change
+        audit_class: users
+        exclude_logins: []
+        reconnect_interval: 30
+
+  rules:
+    - name: SECURITY ALERT - User created or removed
+      condition: >
+        event.audit_event == "USER_Create" or
+        event.audit_event == "USER_Remove"
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              SECURITY ALERT: User account {{ event.audit_event }}
+
+              Host: {{ event.host }}
+              By: {{ event.login_user }} ({{ event.command }})
+              Status: {{ event.status }}
+              Time on host: {{ event.audit_time }}
+              Details: {{ event.details }}
+
+    - name: SECURITY ALERT - User attributes changed
+      condition: event.audit_event == "USER_Change"
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              SECURITY ALERT: User attributes changed!
+
+              Host: {{ event.host }}
+              By: {{ event.login_user }} ({{ event.command }})
+              Status: {{ event.status }}
+              Time on host: {{ event.audit_time }}
+              Details: {{ event.details }}
+
+    - name: Alert on password change
+      condition: event.audit_event == "PASSWORD_Change"
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              Password changed
+
+              Host: {{ event.host }}
+              By: {{ event.login_user }} ({{ event.command }})
+              Status: {{ event.status }}
+              Details: {{ event.details }}
+
+    - name: Alert on monitoring errors
+      condition: event.severity is defined and event.severity == "error"
+      actions:
+        - print_event:
+            pretty: true
+        - debug:
+            msg: |
+              Audit monitoring problem on {{ event.host }}: {{ event.error }}
