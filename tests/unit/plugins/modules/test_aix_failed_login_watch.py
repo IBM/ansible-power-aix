@@ -11,7 +11,7 @@ import os
 import unittest
 from unittest import mock
 
-import paramiko
+import paramiko # pylint: disable=import-error
 
 PLUGIN_PATH = os.path.join(
     os.path.dirname(__file__), "..", "..", "..", "..", "extensions", "eda", "plugins", "event_source", "aix_failed_login_watch.py"

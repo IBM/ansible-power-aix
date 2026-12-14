@@ -10,13 +10,15 @@ from __future__ import annotations
 # pylint: disable=duplicate-code,no-else-return
 
 import asyncio
+import contextlib
 from datetime import datetime, timezone
-from typing import Any
-import re
-import os
-import shlex
-import paramiko  # pylint: disable=import-error
 import logging
+from pathlib import Path
+import re
+import shlex
+from typing import Any
+
+import paramiko  # pylint: disable=import-error
 logger = logging.getLogger("ibm.power_aix.aix_failed_login_watch")
 
 DOCUMENTATION = r"""
@@ -33,7 +35,7 @@ description:
     so a rule can pass the user name of an event to a playbook that uses that module.
 version_added: 2.4.0
 author:
-  - AIX Development Team (@nitimis)
+  - AIX Development Team (@nitismis)
 notes:
   - "Requires network connectivity and SSH access from the rulebook runner to the target AIX hosts."
   - "The SSH user must be able to read the security attributes of the users, typically root."
@@ -264,7 +266,7 @@ def get_current_timestamp() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def to_int(value: Any) -> int:
+def to_int(value: object) -> int:
     """Return value as int, or 0 if it is empty or not numeric."""
     try:
         return int(value)
@@ -295,7 +297,7 @@ def parse_lsuser(stdout: str) -> list[dict[str, str]]:
             values = [v.replace(COLON_ESCAPE, ":") for v in FIELD_SEPARATOR.split(line)]
             # pad so that a short line cannot raise IndexError
             values += [""] * (len(header) - len(values))
-            users.append(dict(zip(header, values)))
+            users.append(dict(zip(header, values, strict=False)))
     return users
 
 
@@ -403,10 +405,8 @@ def load_ssh_key(key_path: str | None) -> paramiko.PKey | None:
     if not key_path:
         return None
     for key_class in (paramiko.RSAKey, paramiko.ECDSAKey, paramiko.Ed25519Key):
-        try:
+        with contextlib.suppress(paramiko.SSHException, OSError):
             return key_class.from_private_key_file(key_path)
-        except (paramiko.SSHException, OSError):
-            continue
     return None
 
 
@@ -423,9 +423,9 @@ def create_ssh_client(host_info: dict[str, Any]) -> paramiko.SSHClient:
 
     # Load known_hosts for strict host key verification
     known_hosts = host_info.get("known_hosts_file", "~/.ssh/known_hosts")
-    expanded = os.path.expanduser(known_hosts)
-    if os.path.exists(expanded):
-        client.load_host_keys(expanded)
+    expanded = Path(known_hosts).expanduser()
+    if expanded.exists():
+        client.load_host_keys(str(expanded))
     else:
         logger.warning(
             "known_hosts file not found at '%s'. "
@@ -499,11 +499,11 @@ async def poll_host(
         output = await asyncio.to_thread(run_remote_command, host_info, command)
     except paramiko.AuthenticationException as e:
         msg = f"{e} Polling of this host is stopped to avoid locking the SSH user out with repeated failed logins."
-        logger.error("Polling host '%s' failed: %s", hostname, msg)
+        logger.exception("Polling host '%s' failed: %s", hostname, msg)
         await event_queue.put(create_error_event(hostname, msg))
         return False
     except (OSError, paramiko.SSHException, RuntimeError) as e:
-        logger.error("Polling host '%s' failed: %s", hostname, e)
+        logger.exception("Polling host '%s' failed", hostname)
         await event_queue.put(create_error_event(hostname, str(e)))
         return True
 
@@ -560,7 +560,7 @@ async def main(queue: asyncio.Queue, args: dict[str, Any]) -> None:
         results = await asyncio.gather(
             *(poll_host(h, command, threshold, states, queue, emit_initial=emit_initial) for h in active_hosts),
         )
-        active_hosts = [h for h, keep_polling in zip(active_hosts, results) if keep_polling]
+        active_hosts = [h for h, keep_polling in zip(active_hosts, results, strict=False) if keep_polling]
         if active_hosts:
             await asyncio.sleep(check_interval)
 
