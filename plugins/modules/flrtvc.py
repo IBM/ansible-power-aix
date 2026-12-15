@@ -23,6 +23,9 @@ description:
   a report. It parses this report, downloads the required fixes, extracts the files and checks their
   versions against installed software levels. It also checks for file locking preventing fix
   installation. It rejects fixes that do not match these requirements and installs the remaining.
+- Fixes delivered as installp images (in the fix tar file itself or in a nested tar file) only
+  update filesets that are installed at a lower level; when an image is provided at several levels
+  (for example one per AIX release), the highest level whose prerequisites are met is installed.
 - In case of inter-locking file(s) you might want run against the task.
 - You will get the list of installed and rejected fixes in the results meta data.
 version_added: '0.4.0'
@@ -1420,14 +1423,16 @@ def run_downloader(urls, dst_path, resize_fs=True, blockers=None):
                                     if nested_epkgs:
                                         module.debug(f'found {len(nested_epkgs)} epkg.Z file in {nested_dir_path}')
 
-                                    # Check if directory contains installp filesets using installp -ld
-                                    cmd = ['/usr/sbin/installp', '-ld', nested_dir_path]
-                                    rc, stdout, stderr = module.run_command(cmd)
-                                    has_installp = (rc == 0 and 'Fileset Name' in stdout)
-
-                                    if has_installp:
+                                    if has_installp(nested_dir_path):
                                         module.debug(f'Found installp directory: {nested_dir_path}')
                                         out['installp'].append(nested_dir_path)
+
+                                # installp images can also sit directly in the top level directory
+                                # of the tar, without nested tar (e.g. ntp_tmux_fix15.tar:
+                                # ntp.rte.7.2, ntp.rte.7.3, tmux.rte.3.5.1.1)
+                                if has_installp(subdir_path):
+                                    module.debug(f'Found installp directory: {subdir_path}')
+                                    out['installp'].append(subdir_path)
 
                     except tarfile.TarError as exc:
                         msg = f'Cannot read tar archive {dst}: {exc} (possibly a truncated or incomplete download)'
@@ -1492,13 +1497,28 @@ def level_to_int(level):
     return res
 
 
-def get_installp_filesets(installp_dir):
+def has_installp(path):
     """
-    List the filesets and levels provided by an installp directory
+    Check if a directory contains installp filesets
+    args:
+        path (str): The directory to check
+    return:
+        True if installp lists at least one fileset in the directory
+    """
+    cmd = ['/usr/sbin/installp', '-ld', path]
+    rc, stdout, stderr = module.run_command(cmd)
+    return rc == 0 and 'Fileset Name' in stdout
+
+
+def list_installp_levels(installp_dir):
+    """
+    List the filesets and all the levels provided by an installp directory
+    A directory can hold several levels of a fileset, e.g. ntp_tmux_fix15.tar has
+    ntp.rte 7.4.2.8173 for AIX 7.2 and ntp.rte 73.4.2.8173 for AIX 7.3.
     args:
         installp_dir (str): The directory containing installp filesets
     return:
-        The dictionary {fileset: level} (empty on error)
+        The dictionary {fileset: [levels, highest first]} (empty on error)
     """
     cmd = ['/usr/sbin/installp', '-L', '-d', installp_dir]
     rc, stdout, stderr = module.run_command(cmd)
@@ -1511,9 +1531,100 @@ def get_installp_filesets(installp_dir):
         if not line or line.startswith('#'):
             continue
         fields = line.split(':')
-        if len(fields) > 2 and fields[1]:
-            filesets[fields[1]] = fields[2]
+        if len(fields) > 2 and fields[1] and fields[2]:
+            levels = filesets.setdefault(fields[1], [])
+            if fields[2] not in levels:
+                levels.append(fields[2])
+    for levels in filesets.values():
+        levels.sort(key=level_to_int, reverse=True)
     return filesets
+
+
+def get_installp_filesets(installp_dir):
+    """
+    List the filesets and their highest level provided by an installp directory
+    args:
+        installp_dir (str): The directory containing installp filesets
+    return:
+        The dictionary {fileset: level} (empty on error)
+    """
+    return {fileset: levels[0] for fileset, levels in list_installp_levels(installp_dir).items()}
+
+
+def installp_preview(installp_dir, fileset, level):
+    """
+    Preview the installation of one level of a fileset from an installp directory
+    args:
+        installp_dir (str): The directory containing installp filesets
+        fileset      (str): The fileset name
+        level        (str): The fileset level
+    return:
+        (status, message) with status 'ok' (installable), 'none' (nothing to install)
+        or 'fail' (prerequisites not met or installp error)
+    """
+    cmd = ['/usr/sbin/installp', '-acgXY', '-p', '-d', installp_dir, fileset, level]
+    rc, stdout, stderr = module.run_command(cmd)
+    if rc != 0 or 'FAILURES' in stdout or 'The format of the toc file is invalid' in stderr:
+        return 'fail', stderr.strip() or stdout.strip()
+    if '0 Total to be installed' in stdout:
+        return 'none', ''
+    return 'ok', ''
+
+
+def run_installp(installp_dir, lpps):
+    """
+    Update the installed filesets provided by an installp directory
+    Only filesets installed at a lower level are updated: installing 'all' would also
+    install the filesets of the fix that are not on the system (e.g. tmux.rte from
+    ntp_tmux_fix15.tar). When several levels of a fileset are provided, the highest
+    level whose prerequisites are met is installed (e.g. ntp.rte 73.4.2.8173 requires
+    AIX 7.3, so AIX 7.2 gets ntp.rte 7.4.2.8173).
+    args:
+        installp_dir (str): The directory containing installp filesets
+        lpps        (dict): The current lpps levels (see parse_lpps_info)
+    note:
+        Update results['changed'] and results['meta']['messages']
+    """
+    selected = []
+    for fileset, levels in sorted(list_installp_levels(installp_dir).items()):
+        if fileset not in lpps:
+            module.debug(f'{fileset} from {installp_dir} is not installed, skipped')
+            continue
+        newer = [level for level in levels if level_to_int(level) > lpps[fileset]['int']]
+        if not newer:
+            module.debug(f'{fileset} is already at level {lpps[fileset]["str"]} or higher')
+            continue
+        errors = []
+        for level in newer:
+            status, msg = installp_preview(installp_dir, fileset, level)
+            if status == 'ok':
+                selected.extend([fileset, level])
+                break
+            if status == 'none':
+                module.debug(f'Nothing to install for {fileset} {level} from {installp_dir}')
+                break
+            errors.append(f'{level}: {msg}')
+        else:
+            msg = f'installp failed for {fileset} from {installp_dir}: ' + '; '.join(errors)
+            module.log(msg)
+            results['meta']['messages'].append(msg)
+
+    if not selected:
+        module.debug(f'Nothing to install from {installp_dir}')
+        return
+
+    module.debug(f'Installing installp packages from {installp_dir}: {selected}')
+    cmd = ['/usr/sbin/installp', '-acgXY', '-d', installp_dir] + selected
+    rc, stdout, stderr = module.run_command(cmd)
+    if rc != 0:
+        msg = f'installp failed for {installp_dir}: {stderr}'
+        module.log(msg)
+        results['meta']['messages'].append(msg)
+    elif 'Already Installed' in stdout and '0 Total to be installed' in stdout:
+        module.debug(f'Packages from {installp_dir} already installed, no changes made')
+    else:
+        results['changed'] = True
+        module.debug(f'Installed packages from {installp_dir}')
 
 
 def find_installp_blockers(installp_dirs, efixes, lpps):
@@ -1806,37 +1917,11 @@ def main():
         if not remove_blocking_efix(blockers):
             msg = 'Failed to remove some blocking efixes, please check meta and log data.'
             results['meta']['messages'].append(msg)
-    for installp_dir in results['meta'].get('installp', []):
-        module.debug(f'Checking installp prerequisites for {installp_dir}')
-
-        # Preview first to check if prerequisites are met
-        preview_cmd = ['/usr/sbin/installp', '-acgXY', '-p', '-d', installp_dir, 'all']
-        rc, stdout, stderr = module.run_command(preview_cmd)
-
-        if rc != 0 or 'FAILURES' in stdout or 'The format of the toc file is invalid' in stderr:
-            msg = f'installp failed for {installp_dir}: {stderr.strip() or stdout.strip()}'
-            module.log(msg)
-            results['meta']['messages'].append(msg)
-            continue
-
-        # Check if preview found anything to actually install
-        if '0 Total to be installed' in stdout:
-            module.debug(f'Nothing to install from {installp_dir} (already at latest level)')
-            continue
-
-        # Prerequisites met, proceed with actual installation
-        module.debug(f'Installing installp packages from {installp_dir}')
-        cmd = ['/usr/sbin/installp', '-acgXY', '-d', installp_dir, 'all']
-        rc, stdout, stderr = module.run_command(cmd)
-        if rc != 0:
-            msg = f'installp failed for {installp_dir}: {stderr}'
-            module.log(msg)
-            results['meta']['messages'].append(msg)
-        elif 'Already Installed' in stdout and '0 Total to be installed' in stdout:
-            module.debug(f'Packages from {installp_dir} already installed, no changes made')
-        else:
-            results['changed'] = True
-            module.debug(f'Installed packages from {installp_dir}')
+    if results['meta'].get('installp'):
+        lpps = parse_lpps_info()
+        for installp_dir in results['meta']['installp']:
+            module.debug(f'Checking installp prerequisites for {installp_dir}')
+            run_installp(installp_dir, lpps)
 
     # ===========================================
     # Install efixes
