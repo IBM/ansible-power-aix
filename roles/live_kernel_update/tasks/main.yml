@@ -5,11 +5,18 @@
 
 # Code block for LKU operations
 
+- name: Validate live_kernel_update_managed_by
+  ansible.builtin.assert:
+    that: live_kernel_update_managed_by in ['hmc', 'powervc']
+    fail_msg: live_kernel_update_managed_by must be hmc or powervc
+    quiet: true
+
 # For HMC authentication purpose, if, operation is not running in preview mode
 - name: Fail if hmc name is not specified
   ansible.builtin.fail:
     msg: live_kernel_update_hmc_name is not specified
   when:
+    - live_kernel_update_managed_by == 'hmc'
     - live_kernel_update_hmc_name | length == 0
     - live_kernel_update_preview_mode is false
 
@@ -17,35 +24,41 @@
   ansible.builtin.fail:
     msg: live_kernel_update_hmc_password is not specified
   when:
+    - live_kernel_update_managed_by == 'hmc'
     - live_kernel_update_hmc_password | length == 0
+    - live_kernel_update_preview_mode is false
+
+# For PowerVC authentication purpose, if, operation is not running in preview mode
+- name: Fail if PowerVC name, user or password is not specified
+  ansible.builtin.fail:
+    msg: live_kernel_update_pvc_name, live_kernel_update_pvc_user and live_kernel_update_pvc_password must be specified
+  when:
+    - live_kernel_update_managed_by == 'powervc'
+    - live_kernel_update_pvc_name | length == 0 or live_kernel_update_pvc_user | length == 0 or live_kernel_update_pvc_password | length == 0
     - live_kernel_update_preview_mode is false
 
 - name: Check if target node is running AIX version 7.2 or higher
   ansible.builtin.include_tasks: check_oslevel.yml
 
+- name: Populate lvupdate.data from live_kernel_update_lvupdate_data
+  ansible.builtin.include_tasks: lvupdate_data.yml
+  when: live_kernel_update_lvupdate_data | length > 0
+
 - name: Check if lvupdate.data is created
   ansible.builtin.stat:
-    path: /var/adm/ras/liveupdate/lvupdate.data
+    path: "{{ live_kernel_update_lvupdate_data_path }}"
   register: live_kernel_update_lvupdate_stat
 
 - name: Fail if the file is not present
   ansible.builtin.fail:
-    msg: /var/adm/ras/liveupdate/lvupdate.data is not present
+    msg: "{{ live_kernel_update_lvupdate_data_path }} is not present"
   when: not live_kernel_update_lvupdate_stat.stat.exists
 
-- name: Run LKU in preview mode when directory is provided.
-  ansible.builtin.command: "geninstall -k -p -d {{ live_kernel_update_directory }} {{ live_kernel_update_file_name }}"
-  when:
-    - live_kernel_update_directory | length > 0
-    - live_kernel_update_preview_mode is true
-  changed_when: false
-  register: live_kernel_update_preview_result
-
-- name: Run LKU in preview mode when directory is not provide provided.
-  ansible.builtin.command: "geninstall -k -p"
-  when:
-    - live_kernel_update_directory | length == 0
-    - live_kernel_update_preview_mode is true
+- name: Run LKU in preview mode.
+  ansible.builtin.command: >-
+    geninstall -k -p{{ ' -d ' ~ live_kernel_update_directory ~ ' ' ~ live_kernel_update_file_name
+    if live_kernel_update_directory | length > 0 else '' }}
+  when: live_kernel_update_preview_mode is true
   changed_when: false
   register: live_kernel_update_preview_result
 
@@ -58,48 +71,10 @@
   ansible.builtin.meta: end_host
   when: live_kernel_update_preview_mode is true
 
-- name: Authenticate the target node for hmc
-  ansible.builtin.expect:
-    command: "hmcauth -u hscroot -a name {{ live_kernel_update_hmc_name }}"
-    responses:
-      '(?i)(password*)': "{{ live_kernel_update_hmc_password }}"
-  register: live_kernel_update_authenticate_result
-  failed_when: live_kernel_update_authenticate_result.rc != 0
-  changed_when: false
+- name: Perform LKU on an HMC managed LPAR
+  ansible.builtin.include_tasks: hmc.yml
+  when: live_kernel_update_managed_by == 'hmc'
 
-- name: Debug the stderr output if the command fails
-  ansible.builtin.debug:
-    msg: "The command failed with stderr: {{ command_result.stderr }}"
-  when: live_kernel_update_authenticate_result.rc != 0
-
-- name: End play because of authentication error in HMC
-  ansible.builtin.meta: end_host
-  when: live_kernel_update_authenticate_result.rc != 0
-
-- name: Run LKU when directory is provided.
-  ansible.builtin.command: "geninstall -k -d {{ live_kernel_update_directory }} {{ live_kernel_update_file_name }}"
-  when:
-    - live_kernel_update_directory | length > 0
-    - live_kernel_update_preview_mode is false
-  changed_when: true
-  register: live_kernel_update_lku_result
-  failed_when: live_kernel_update_lku_result.rc != 0
-
-- name: Run LKU when directory is not provide provided.
-  ansible.builtin.command: "geninstall -k"
-  when:
-    - live_kernel_update_directory | length == 0
-    - live_kernel_update_preview_mode is false
-  changed_when: true
-  register: live_kernel_update_lku_result
-  failed_when: live_kernel_update_lku_result.rc != 0
-
-- name: Print the preview result for success.
-  ansible.builtin.debug:
-    msg: "Live update operation is SUCCESSFUL: {{ live_kernel_update_lku_result.stdout }}"
-  when: live_kernel_update_lku_result.rc == 0
-
-- name: Print the preview result for failure.
-  ansible.builtin.debug:
-    msg: "Live update operation FAILED: {{ live_kernel_update_lku_result.stderr }}"
-  when: live_kernel_update_lku_result.rc != 0
+- name: Perform LKU on a PowerVC managed LPAR
+  ansible.builtin.include_tasks: powervc.yml
+  when: live_kernel_update_managed_by == 'powervc'

@@ -1,0 +1,15 @@
+---
+- name: Run LKU through the lku module on a PowerVC managed LPAR
+  ibm.power_aix.lku:
+    PVC_name: "{{ live_kernel_update_pvc_name }}"
+    PVC_user: "{{ live_kernel_update_pvc_user }}"
+    PVC_password: "{{ live_kernel_update_pvc_password }}"
+    PVC_project: "{{ live_kernel_update_pvc_project | default(omit, true) }}"
+    directory: "{{ live_kernel_update_directory | default(omit, true) }}"
+    filesets_fixes: "{{ live_kernel_update_file_name if live_kernel_update_directory | length > 0 else omit }}"
+  no_log: true
+  register: live_kernel_update_lku_result
+
+- name: Print the LKU result.
+  ansible.builtin.debug:
+    msg: "Live update operation is SUCCESSFUL: {{ live_kernel_update_lku_result.stdout }}"

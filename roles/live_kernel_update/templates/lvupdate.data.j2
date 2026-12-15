@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+{% for stanza in live_kernel_update_lvupdate_schema %}
+{% if stanza in live_kernel_update_lvupdate_data %}
+{% set values = live_kernel_update_lvupdate_data[stanza] or {} %}
+{{ stanza }}:
+{% for attr in live_kernel_update_lvupdate_schema[stanza] %}
+{% set v = values.get(attr) %}
+{% if v is not none and v != '' and v != [] %}
+	{{ attr }} = {{ 'yes' if v is sameas true else 'no' if v is sameas false else (v | join(',') if v is not string and v is iterable else v) }}
+{% endif %}
+{% endfor %}
+
+{% endif %}
+{% endfor %}
