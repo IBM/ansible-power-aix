@@ -5,6 +5,67 @@
 Releases
 ========
 
+Version 2.4.0
+-------------
+Notes
+  * nslookup: NEW MODULE to query Internet domain name servers for host name and address information on AIX systems.
+  * dig: NEW MODULE to perform DNS lookups using the AIX dig utility.
+  * tcpdump: NEW MODULE to capture and analyze network traffic on AIX systems using tcpdump.
+  * ssh_config: NEW MODULE to manage the SSH client configuration (ssh_config) on AIX systems.
+  * sshd_config: NEW MODULE to manage the SSH server configuration (sshd_config) on AIX systems.
+  * ssh_keys: NEW MODULE to manage SSH keys on AIX systems.
+  * service_account_password: NEW MODULE to manage passwords of service accounts on AIX systems.
+  * failed_logins: NEW MODULE to report and manage failed login attempts on AIX systems.
+  * aix_orphaned_account: NEW MODULE to detect orphaned user accounts on AIX systems.
+  * aix_syslog_monitor: NEW EDA plugin which monitors syslog messages on AIX hosts and emits events.
+  * aix_errpt_monitor: NEW EDA plugin which monitors the AIX error log (errpt) and emits events for new entries.
+  * aix_audit_events: NEW EDA plugin which monitors AIX audit records and emits events.
+  * aix_disk_watch: NEW EDA plugin which monitors disk state and utilization on AIX hosts and emits events.
+  * aix_failed_login_watch: NEW EDA plugin which monitors failed login attempts on AIX hosts and emits events.
+  * comprehensive_logs: NEW ROLE to collect a comprehensive set of diagnostic logs (entstat, errpt, fcstat, iostat, lparstat, netstat, ps, traceroute, vmstat) from AIX systems.
+  * backup_verify: NEW ROLE to verify the integrity of AIX backup images.
+  * NEW demo Playbooks: demo_nslookup.yml, demo_dig.yml, demo_tcpdump.yml, demo_ssh_config.yml, demo_sshd_config.yml, demo_ssh_keys.yml, demo_service_account_password.yml, demo_aix_orphaned_account.yml, demo_comprehensive_logs.yml, demo_backup_verify.yml
+  * NEW demo EDA Playbooks: demo_aix_syslog_monitor.yml, demo_aix_errpt_monitor.yml, demo_aix_audit_events.yml, demo_aix_disk_watch.yml, demo_failed_logins.yml
+  * live_kernel_update: Added support to populate and manage the lvupdate.data file for Live Update (LKU) operations. Fix for issue #735
+  * nim_resource: Enhancement to add filesets into an existing lpp_source. Fix for issue #301
+  * ipsec role: Enhancement to generate IPsec configuration.
+  * audit: Enhancement to the audit module.
+  * mpio: Added support for rmpath to remove paths.
+  * flrtvc: The force option now only removes the fixes that prevent installing a newer one. Fix for issues #671 and #811
+  * nim_upgradeios: Renamed from _nim_upgradeios; the old name is kept as a redirect.
+  * nim_flrtvc: Fix for issue #792 (concurrent c_rsh calls failing with rc=-5 using nimsh, and TypeError with verbose report)
+  * reboot: Fix for issue #776 (reboot hanging)
+  * filesystem: Fix for issue #740 (chfs no longer run when options are already set to the requested values)
+  * bootlist: Fix for issue #777 (idempotency)
+  * alt_disk: Fixed phase validation for action install. Fix for issue #797
+  * lvg: Fix for issue #768 (Failed to fetch volume group properties for placeholder LUN)
+  * flrtvc: Prerequisites with a requisite type (e.g. PREREQ) or NONE level are now parsed. Fix for issue #805
+  * flrtvc: efixes inside nested tar files (e.g. aix_vios_advisory2.tar) are now installed. Fix for issue #803
+  * flrtvc: installp fixes found directly in the fix tar file are now installed.
+  * flrtvc, nim_flrtvc: verbose is only used with save_report.
+  * user: Attributes are now set in a single pass. Fix for issue #788
+  * flrtvc: installp packages from TAR files are now installed and the URL parser handles ifix directories without a trailing slash. Fix for issues #771 and #695
+  * power_aix_bootstrap: Fixed /tmp/.ansible.cpdir size issue in the dnf bootstrap. Fix for issue #751
+  * netstat: Removed the count option check.
+  * Security fixes reported by IBM OSPO (issue #778): cleartext storage of sensitive data in nim and vioshc, incomplete hostname regular expressions in flrtvc and nim_flrtvc, paramiko host key handling and stale shebangs in EDA plugins.
+  * Fixed examples, README files and comments in demo playbooks and documentation.
+  * Fixed CI/CD workflow failures and shellcheck/linting issues.
+
+Availability
+  * `Automation Hub v2.4.0`_
+  * `Galaxy v2.4.0`_
+  * `GitHub v2.4.0`_
+
+.. _Automation Hub v2.4.0:
+   https://cloud.redhat.com/ansible/automation-hub/ibm/power_aix
+
+.. _Galaxy v2.4.0:
+   https://galaxy.ansible.com/download/ibm-power_aix-2.4.0.tar.gz
+
+.. _GitHub v2.4.0:
+   https://github.com/IBM/ansible-power-aix/raw/dev-collection/builds/ibm-power_aix-2.4.0.tar.gz
+
+
 Version 2.3.1
 -------------
 Notes
