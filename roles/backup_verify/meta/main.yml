@@ -1,0 +1,18 @@
+---
+galaxy_info:
+  role_name: backup_verify
+  author: IBM
+  description: Ansible role to verify the integrity of mksysb and savevg backup images on IBM Power Systems AIX and report the results.
+  company: IBM
+
+  license: GPL-3.0-only
+
+  min_ansible_version: "2.9"
+
+  platforms:
+    - name: AIX
+      versions:
+        - all
+
+  galaxy_tags: [aix, backup, mksysb, savevg]
+dependencies: []

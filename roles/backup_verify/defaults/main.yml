@@ -1,0 +1,29 @@
+---
+# List of backup images to verify. Each entry supports:
+#   name: label used in the report (required)
+#   type: mksysb or savevg (required)
+#   location: path to the image file or device, e.g. /backups/rootvg.mksysb or /dev/rmt0 (required)
+#   max_age_days: override of backup_verify_max_age_days (optional, regular files only)
+#   min_size_mb: override of backup_verify_min_size_mb (optional, regular files only)
+#   checksum: expected checksum recorded at backup time (optional, regular files only)
+#   checksum_algorithm: override of backup_verify_checksum_algorithm (optional)
+backup_verify_images: []
+
+# Maximum accepted age of an image file, in days (must be >= 1).
+backup_verify_max_age_days: 7
+
+# Minimum accepted size of an image file, in MB.
+backup_verify_min_size_mb: 1
+
+# Read the complete image by listing all of its files (reads the whole image, can be slow for large images).
+# When false only the image header is read.
+backup_verify_deep_check: true
+
+# Algorithm used by csum when an image defines a checksum. One of MD5, SHA1.
+backup_verify_checksum_algorithm: SHA1
+
+# Directory on the Ansible controller where the JSON report is written, one file per host.
+backup_verify_report_dir: /tmp/backup_verify_reports
+
+# Fail the play after the report is written when at least one image failed verification.
+backup_verify_fail_on_error: false

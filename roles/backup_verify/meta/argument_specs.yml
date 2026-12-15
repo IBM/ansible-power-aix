@@ -1,0 +1,83 @@
+---
+argument_specs:
+  main:
+    short_description: >
+      This role is used to verify the integrity of mksysb and savevg backup images on AIX and write a report
+    author:
+      - IBM
+    options:
+      backup_verify_images:
+        type: list
+        elements: dict
+        required: false
+        default: []
+        description: >
+          Backup images to verify. The list must contain at least one entry.
+          The age, size and checksum checks apply to regular files only.
+        options:
+          name:
+            type: str
+            required: true
+            description: Label used in the report.
+          type:
+            type: str
+            required: true
+            choices:
+              - mksysb
+              - savevg
+            description: Type of the backup image.
+          location:
+            type: str
+            required: true
+            description: >
+              Full path of the image file or the device, for example /backups/rootvg.mksysb or /dev/rmt0.
+          max_age_days:
+            type: int
+            required: false
+            description: Overrides backup_verify_max_age_days for this image.
+          min_size_mb:
+            type: int
+            required: false
+            description: Overrides backup_verify_min_size_mb for this image.
+          checksum:
+            type: str
+            required: false
+            description: >
+              Expected checksum recorded when the backup was created. An empty value skips the checksum check.
+          checksum_algorithm:
+            type: str
+            required: false
+            description: >
+              Overrides backup_verify_checksum_algorithm for this image. MD5 or SHA1, not case sensitive.
+      backup_verify_max_age_days:
+        type: int
+        required: false
+        default: 7
+        description: Maximum accepted age of an image file in days. Must be 1 or greater.
+      backup_verify_min_size_mb:
+        type: int
+        required: false
+        default: 1
+        description: Minimum accepted size of an image file in MB. Must be 0 or greater.
+      backup_verify_deep_check:
+        type: bool
+        required: false
+        default: true
+        description: >
+          Read the complete image by listing all of its files. When false only the image header is read.
+      backup_verify_checksum_algorithm:
+        type: str
+        required: false
+        default: SHA1
+        description: >
+          Algorithm used by csum when an image defines a checksum. MD5 or SHA1, not case sensitive.
+      backup_verify_report_dir:
+        type: path
+        required: false
+        default: /tmp/backup_verify_reports
+        description: Directory on the Ansible controller where the JSON report of each host is written.
+      backup_verify_fail_on_error:
+        type: bool
+        required: false
+        default: false
+        description: Fail the play after the report is written when at least one image failed verification.

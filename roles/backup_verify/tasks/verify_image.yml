@@ -1,0 +1,141 @@
+---
+# Verifies one image. The image definition is in backup_verify_image.
+# Every check is read-only and records a failure message instead of failing the play.
+- name: Initialise the checks for the image
+  ansible.builtin.set_fact:
+    backup_verify_failures: []
+    backup_verify_size_mb: ""
+    backup_verify_actual_checksum: ""
+
+- name: Check that the image exists
+  ansible.builtin.stat:
+    path: "{{ backup_verify_image.location }}"
+    follow: true
+  register: backup_verify_stat
+
+- name: Record a missing image
+  ansible.builtin.set_fact:
+    backup_verify_failures: "{{ backup_verify_failures + ['image not found: ' ~ backup_verify_image.location] }}"
+  when: not backup_verify_stat.stat.exists
+
+- name: Record an image file that is too old
+  ansible.builtin.set_fact:
+    backup_verify_failures: >-
+      {{ backup_verify_failures +
+         ['image is older than ' ~ (backup_verify_image.max_age_days | default(backup_verify_max_age_days)) ~ ' days'] }}
+  when:
+    - backup_verify_stat.stat.exists and backup_verify_stat.stat.isreg
+    - >-
+      (ansible_date_time.epoch | int - backup_verify_stat.stat.mtime | int) >
+      (backup_verify_image.max_age_days | default(backup_verify_max_age_days) | int) * 86400
+
+- name: Compute the size of the image file in MB
+  ansible.builtin.set_fact:
+    backup_verify_size_mb: "{{ (backup_verify_stat.stat.size / 1048576) | round(1) }}"
+  when: backup_verify_stat.stat.exists and backup_verify_stat.stat.isreg
+
+- name: Record an image file that is too small
+  ansible.builtin.set_fact:
+    backup_verify_failures: >-
+      {{ backup_verify_failures +
+         ['image size ' ~ backup_verify_size_mb ~ ' MB is below the minimum of ' ~
+          (backup_verify_image.min_size_mb | default(backup_verify_min_size_mb)) ~ ' MB'] }}
+  when:
+    - backup_verify_size_mb != ""
+    - backup_verify_size_mb | float < (backup_verify_image.min_size_mb | default(backup_verify_min_size_mb)) | float
+
+- name: Read the image header
+  ansible.builtin.shell:
+    cmd: "{{ backup_verify_header_command[backup_verify_image.type] }} {{ backup_verify_image.location | quote }}"
+    executable: /bin/ksh
+  register: backup_verify_header
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: backup_verify_stat.stat.exists
+
+- name: Record an unreadable image header
+  ansible.builtin.set_fact:
+    backup_verify_failures: >-
+      {{ backup_verify_failures +
+         ['image header cannot be read (rc=' ~ backup_verify_header.rc ~ '): ' ~
+          (backup_verify_header.stderr | default('') | trim | truncate(200))] }}
+  when:
+    - backup_verify_header is not skipped
+    - backup_verify_header.rc != 0
+
+- name: Read the complete image
+  ansible.builtin.shell:
+    cmd: "{{ backup_verify_deep_command[backup_verify_image.type] }} {{ backup_verify_image.location | quote }} > /dev/null"
+    executable: /bin/ksh
+  register: backup_verify_deep
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - backup_verify_deep_check | bool
+    - backup_verify_stat.stat.exists
+    - backup_verify_header is not skipped
+    - backup_verify_header.rc == 0
+
+- name: Record an image that cannot be read completely
+  ansible.builtin.set_fact:
+    backup_verify_failures: >-
+      {{ backup_verify_failures +
+         ['image content cannot be read completely (rc=' ~ backup_verify_deep.rc ~ '): ' ~
+          (backup_verify_deep.stderr | default('') | trim | truncate(200))] }}
+  when:
+    - backup_verify_deep is not skipped
+    - backup_verify_deep.rc != 0
+
+- name: Compute the checksum of the image file
+  ansible.builtin.command:
+    argv:
+      - csum
+      - -h
+      - "{{ backup_verify_image.checksum_algorithm | default(backup_verify_checksum_algorithm) | upper }}"
+      - "{{ backup_verify_image.location }}"
+  register: backup_verify_csum
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - backup_verify_image.checksum | default('') | length > 0
+    - backup_verify_stat.stat.exists and backup_verify_stat.stat.isreg
+
+- name: Record a checksum that cannot be verified for a device
+  ansible.builtin.set_fact:
+    backup_verify_failures: "{{ backup_verify_failures + ['checksum cannot be verified because the image is not a regular file'] }}"
+  when:
+    - backup_verify_image.checksum | default('') | length > 0
+    - backup_verify_stat.stat.exists and not backup_verify_stat.stat.isreg
+
+- name: Record the computed checksum
+  ansible.builtin.set_fact:
+    backup_verify_actual_checksum: "{{ (backup_verify_csum.stdout.split() | first | default('')) | lower }}"
+  when:
+    - backup_verify_csum is not skipped
+    - backup_verify_csum.rc == 0
+    - backup_verify_csum.stdout | trim | length > 0
+
+- name: Record a checksum that cannot be computed or does not match
+  ansible.builtin.set_fact:
+    backup_verify_failures: >-
+      {{ backup_verify_failures +
+         [('checksum mismatch: expected ' ~ (backup_verify_image.checksum | lower) ~ ', found ' ~ backup_verify_actual_checksum)
+          if backup_verify_actual_checksum != '' else 'checksum cannot be computed'] }}
+  when:
+    - backup_verify_csum is not skipped
+    - backup_verify_actual_checksum != (backup_verify_image.checksum | lower)
+
+- name: Add the image to the results
+  ansible.builtin.set_fact:
+    backup_verify_results: >-
+      {{ backup_verify_results +
+         [{'name': backup_verify_image.name,
+           'type': backup_verify_image.type,
+           'location': backup_verify_image.location,
+           'status': 'FAILED' if backup_verify_failures | length > 0 else 'PASSED',
+           'size_mb': backup_verify_size_mb,
+           'checksum': backup_verify_actual_checksum,
+           'failures': backup_verify_failures}] }}
