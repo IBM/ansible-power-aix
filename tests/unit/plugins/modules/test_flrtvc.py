@@ -378,6 +378,18 @@ def _tar_bytes(files):
     return buf.getvalue()
 
 
+def _installp_ld(cmd, use_unsafe_shell=False):
+    """run_command mock: installp -ld lists filesets for a directory holding a file that is not a tar"""
+    if cmd[0] == '/usr/bin/oslevel':
+        return 0, '7300-04-01-2546\n', ''
+    if cmd[:2] == ['/usr/sbin/installp', '-ld']:
+        images = [f for f in os.listdir(cmd[2])
+                  if os.path.isfile(os.path.join(cmd[2], f)) and not f.endswith(('.tar', '.tar.Z', '.asc', '.sig'))]
+        if images:
+            return 0, '  Fileset Name                Level\n', ''
+    return 1, '', ''
+
+
 class TestRunDownloaderNestedTar(unittest.TestCase):
     """Efixes inside nested tars (e.g. aix_vios_advisory2.tar) must be found"""
 
@@ -541,13 +553,7 @@ class TestRunDownloaderStaleTardir(TestRunDownloaderNestedTar):
         self.assertEqual(meta['download'], [os.path.join(self.work, 'tardir', 'fixB', 'IJ00222m1a.261028.epkg.Z')])
 
     def test_stale_installp_dir_ignored(self):
-        def run_command(cmd, use_unsafe_shell=False):
-            if cmd[0] == '/usr/bin/oslevel':
-                return 0, '7300-04-01-2546\n', ''
-            if cmd[:2] == ['/usr/sbin/installp', '-ld']:
-                return 0, '  Fileset Name                Level\n', ''
-            return 1, '', ''
-        self.module.run_command.side_effect = run_command
+        self.module.run_command.side_effect = _installp_ld
 
         self._write_tar('perl_fix15.tar', {'perl_fix15/perl_53829.tar': _tar_bytes({'perl_53829/perl.rte': b'i'})})
         meta = self._run(['https://aix.software.ibm.com/aix/efixes/security/perl_fix15.tar'])
@@ -571,3 +577,118 @@ class TestRunDownloaderStaleTardir(TestRunDownloaderNestedTar):
         self._write_tar('advC.tar', {'./advC/n.tar': _tar_bytes({'n/IJ00003s3a.261106.epkg.Z': b'e'})})
         meta = self._run(['https://aix.software.ibm.com/aix/efixes/security/advC.tar'])
         self.assertEqual(meta['discover'], ['advC/n/IJ00003s3a.261106.epkg.Z'])
+
+
+class TestRunDownloaderTopLevelInstallp(TestRunDownloaderNestedTar):
+    """installp images directly in the fix tar, without nested tar (e.g. ntp_tmux_fix15.tar)"""
+
+    test_nested_tar_epkgs = None
+    test_epkg_listed_once = None
+
+    def test_top_level_installp(self):
+        self.module.run_command.side_effect = _installp_ld
+        with open(os.path.join(self.work, 'ntp_tmux_fix15.tar'), 'wb') as f:
+            f.write(_tar_bytes({'ntp_tmux_fix15/Advisory.asc': b'a',
+                                'ntp_tmux_fix15/Advisory.asc.sig': b's',
+                                'ntp_tmux_fix15/ntp.rte.7.2': b'i',
+                                'ntp_tmux_fix15/ntp.rte.7.3': b'i',
+                                'ntp_tmux_fix15/tmux.rte.3.5.1.1': b'i'}))
+
+        meta = self._run(['https://aix.software.ibm.com/aix/efixes/security/ntp_tmux_fix15.tar'])
+
+        self.assertEqual(meta['discover'], [])
+        self.assertEqual(meta['installp'], [os.path.join(self.work, 'tardir', 'ntp_tmux_fix15')])
+
+    def test_efix_only_tar_not_installp(self):
+        self.module.run_command.side_effect = _installp_ld
+        with open(os.path.join(self.work, 'lib_fix1.tar'), 'wb') as f:
+            f.write(_tar_bytes({'lib_fix1/IJ00003m1a.261028.epkg.Z': b'efix'}))
+        # an efix is not an installp image
+        with mock.patch.object(flrtvc, 'has_installp', return_value=False) as has_installp:
+            meta = self._run(['https://aix.software.ibm.com/aix/efixes/security/lib_fix1.tar'])
+        has_installp.assert_called_once_with(os.path.join(self.work, 'tardir', 'lib_fix1'))
+        self.assertEqual(meta['installp'], [])
+
+
+INSTALLP_L_FIX15 = """#Package Name:Fileset Name:Level:I/U Q:Content:...
+ntp:ntp.rte:7.4.2.8173::I:C:::::N:NTP Network Time Protocol::::0::
+ntp:ntp.rte:73.4.2.8173::I:C:::::N:NTP Network Time Protocol::::0::
+tmux:tmux.rte:3.5.1.1::I:C:::::N:A terminal multiplexer::::0::
+"""
+
+PREVIEW_OK = """SUCCESSES
+---------
+  ntp.rte 73.4.2.8173
+
+  1 Total to be installed
+"""
+
+PREVIEW_FAIL = """FAILURES
+--------
+  Filesets listed in this section failed pre-installation verification
+  ntp.rte 73.4.2.8173                       # NTP Network Time Protocol
+    Requisite failure: bos.net.tcp.client_core 7.3.0.0
+"""
+
+
+class TestRunInstallp(unittest.TestCase):
+    """Only installed filesets are updated, with the highest level that passes the preview"""
+
+    DIR = '/w/tardir/ntp_tmux_fix15'
+
+    def setUp(self):
+        self.module = mock.Mock()
+        flrtvc.module = self.module
+        flrtvc.results = {'changed': False, 'msg': '', 'meta': {'messages': []}}
+        self.failing = set()  # levels whose preview fails
+        self.calls = []
+
+        def run_command(cmd, use_unsafe_shell=False):
+            self.calls.append(cmd)
+            if cmd[:3] == ['/usr/sbin/installp', '-L', '-d']:
+                return 0, INSTALLP_L_FIX15, ''
+            if '-p' in cmd:
+                if cmd[-1] in self.failing:
+                    return 1, PREVIEW_FAIL, ''
+                return 0, PREVIEW_OK, ''
+            return 0, 'Installation Summary\n', ''
+        self.module.run_command.side_effect = run_command
+
+    def _installs(self):
+        return [c for c in self.calls if c[:2] == ['/usr/sbin/installp', '-acgXY'] and '-p' not in c]
+
+    def test_list_installp_levels(self):
+        self.assertEqual(flrtvc.list_installp_levels(self.DIR),
+                         {'ntp.rte': ['73.4.2.8173', '7.4.2.8173'], 'tmux.rte': ['3.5.1.1']})
+        self.assertEqual(flrtvc.get_installp_filesets(self.DIR),
+                         {'ntp.rte': '73.4.2.8173', 'tmux.rte': '3.5.1.1'})
+
+    def test_aix73_without_tmux(self):
+        flrtvc.run_installp(self.DIR, _lpps(ntp_rte='7.4.2.8172'))
+        self.assertEqual(self._installs(), [['/usr/sbin/installp', '-acgXY', '-d', self.DIR, 'ntp.rte', '73.4.2.8173']])
+        self.assertTrue(flrtvc.results['changed'])
+
+    def test_aix73_with_tmux(self):
+        flrtvc.run_installp(self.DIR, _lpps(ntp_rte='73.4.2.8172', tmux_rte='3.5.1.0'))
+        self.assertEqual(self._installs(), [['/usr/sbin/installp', '-acgXY', '-d', self.DIR,
+                                             'ntp.rte', '73.4.2.8173', 'tmux.rte', '3.5.1.1']])
+
+    def test_aix72_falls_back_to_lower_level(self):
+        self.failing = {'73.4.2.8173'}
+        flrtvc.run_installp(self.DIR, _lpps(ntp_rte='7.4.2.8172'))
+        self.assertEqual(self._installs(), [['/usr/sbin/installp', '-acgXY', '-d', self.DIR, 'ntp.rte', '7.4.2.8173']])
+        self.assertEqual(flrtvc.results['meta']['messages'], [])
+
+    def test_up_to_date(self):
+        flrtvc.run_installp(self.DIR, _lpps(ntp_rte='73.4.2.8173'))
+        self.assertEqual(self._installs(), [])
+        self.assertFalse(flrtvc.results['changed'])
+
+    def test_all_levels_fail(self):
+        self.failing = {'73.4.2.8173', '3.5.1.1'}
+        flrtvc.run_installp(self.DIR, _lpps(ntp_rte='73.4.2.8172', tmux_rte='3.5.1.0'))
+        # ntp.rte 7.4.2.8173 is lower than the installed 73.4.2.8172: never tried
+        self.assertNotIn('7.4.2.8173', [c[-1] for c in self.calls])
+        self.assertEqual(self._installs(), [])
+        self.assertEqual(len(flrtvc.results['meta']['messages']), 2)
+        self.assertFalse(flrtvc.results['changed'])
