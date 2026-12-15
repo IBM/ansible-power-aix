@@ -1,0 +1,33 @@
+---
+- name: Authenticate the target node for hmc
+  ansible.builtin.expect:
+    command: "hmcauth -u hscroot -a name {{ live_kernel_update_hmc_name }}"
+    responses:
+      '(?i)(password*)': "{{ live_kernel_update_hmc_password }}"
+  register: live_kernel_update_authenticate_result
+  failed_when: false
+  changed_when: false
+
+- name: Fail if authentication to the HMC failed
+  ansible.builtin.fail:
+    msg: "Failed to authenticate to HMC {{ live_kernel_update_hmc_name }}: {{ live_kernel_update_authenticate_result.stdout | default('') }}"
+  when: live_kernel_update_authenticate_result.rc | default(1) != 0
+
+- name: Run LKU.
+  ansible.builtin.command: >-
+    geninstall -k{{ ' -d ' ~ live_kernel_update_directory ~ ' ' ~ live_kernel_update_file_name
+    if live_kernel_update_directory | length > 0 else '' }}
+  when: live_kernel_update_preview_mode is false
+  changed_when: true
+  register: live_kernel_update_lku_result
+  failed_when: live_kernel_update_lku_result.rc != 0
+
+- name: Print the preview result for success.
+  ansible.builtin.debug:
+    msg: "Live update operation is SUCCESSFUL: {{ live_kernel_update_lku_result.stdout }}"
+  when: live_kernel_update_lku_result.rc == 0
+
+- name: Print the preview result for failure.
+  ansible.builtin.debug:
+    msg: "Live update operation FAILED: {{ live_kernel_update_lku_result.stderr }}"
+  when: live_kernel_update_lku_result.rc != 0

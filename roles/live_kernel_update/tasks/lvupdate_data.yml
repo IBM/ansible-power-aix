@@ -1,0 +1,57 @@
+---
+# Validate live_kernel_update_lvupdate_data and write lvupdate.data
+
+- name: Validate that live_kernel_update_lvupdate_data is a dictionary of stanzas
+  ansible.builtin.assert:
+    that:
+      - live_kernel_update_lvupdate_data is mapping
+      - live_kernel_update_lvupdate_data.keys() | difference(live_kernel_update_lvupdate_schema.keys()) | length == 0
+    fail_msg: >-
+      live_kernel_update_lvupdate_data must be a dictionary with only these stanzas:
+      {{ live_kernel_update_lvupdate_schema.keys() | join(', ') }}
+    quiet: true
+
+- name: Validate stanza attributes and yes/no values
+  ansible.builtin.assert:
+    that:
+      - (item.value or {}) is mapping
+      - (item.value or {}).keys() | difference(live_kernel_update_lvupdate_schema[item.key]) | length == 0
+      - >-
+        (item.value or {}) | dict2items
+        | selectattr('key', 'in', live_kernel_update_lvupdate_yes_no_attrs[item.key] | default([]))
+        | rejectattr('value', 'none')
+        | rejectattr('value', 'in', [true, false, 'yes', 'no', ''])
+        | list | length == 0
+    fail_msg: >-
+      Invalid content in the '{{ item.key }}' stanza. Valid attributes:
+      {{ live_kernel_update_lvupdate_schema[item.key] | join(', ') }}.
+      Attributes that accept only yes or no:
+      {{ live_kernel_update_lvupdate_yes_no_attrs[item.key] | default([]) | join(', ') }}.
+    quiet: true
+  loop: "{{ live_kernel_update_lvupdate_data | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Validate that the stanzas match the management type of the LPAR
+  ansible.builtin.assert:
+    that:
+      - >-
+        'pvc' not in live_kernel_update_lvupdate_data
+        or ('hmc' not in live_kernel_update_lvupdate_data and 'disks' not in live_kernel_update_lvupdate_data)
+      - >-
+        (live_kernel_update_lvupdate_data.pvc | default({}) or {}).force_migration | default('no') | string | lower
+        not in ['yes', 'true']
+        or (live_kernel_update_lvupdate_data.pvc.destination | default('')) | length > 0
+    fail_msg: >-
+      The pvc stanza (PowerVC managed LPAR) cannot be combined with the hmc or disks stanzas,
+      and pvc force_migration requires pvc destination.
+    quiet: true
+
+- name: Create lvupdate.data from live_kernel_update_lvupdate_data
+  ansible.builtin.template:
+    src: lvupdate.data.j2
+    dest: "{{ live_kernel_update_lvupdate_data_path }}"
+    owner: root
+    group: system
+    mode: "0600"
+    backup: true

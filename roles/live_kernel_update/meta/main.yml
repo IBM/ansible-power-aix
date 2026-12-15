@@ -3,7 +3,7 @@ galaxy_info:
   role_name: live_kernel_update
   author: >
     Nitish K Mishra
-  description: Ansible role for live kernel update operations.
+  description: Ansible role for live kernel update operations on HMC or PowerVC managed LPARs.
   company: IBM
 
   license: GPL-3.0-only

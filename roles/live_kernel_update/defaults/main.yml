@@ -1,1 +1,35 @@
 ---
+# Copyright (c) IBM Corporation 2025
+
+# Content of /var/adm/ras/liveupdate/lvupdate.data, keyed by stanza.
+# When empty, the file is not touched and must already exist on the target.
+# A stanza is written when its key is present. Attributes that are unset or
+# empty are not written. Lists are written comma separated, booleans as yes/no.
+# Valid stanzas and attributes are listed in vars/main.yml.
+#
+# Example (HMC managed LPAR):
+# live_kernel_update_lvupdate_data:
+#   general:
+#     kext_check: true
+#   disks:
+#     nhdisk: [hdisk1]
+#     mhdisk: [hdisk2]
+#   hmc:
+#     lpar_id: 10
+#     management_console: hmc1.example.com
+#     user: hscroot
+live_kernel_update_lvupdate_data: {}
+
+# Location of the stanza file read by geninstall -k
+live_kernel_update_lvupdate_data_path: /var/adm/ras/liveupdate/lvupdate.data
+
+# Management type of the LPAR. hmc runs geninstall -k after hmcauth,
+# powervc runs the ibm.power_aix.lku module.
+live_kernel_update_managed_by: hmc
+
+# PowerVC details, used when live_kernel_update_managed_by is powervc
+# and the operation is not running in preview mode.
+live_kernel_update_pvc_name: ""
+live_kernel_update_pvc_user: ""
+live_kernel_update_pvc_password: ""
+live_kernel_update_pvc_project: ""

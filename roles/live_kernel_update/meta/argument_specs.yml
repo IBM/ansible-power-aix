@@ -2,7 +2,7 @@
 argument_specs:
   main:
     short_description: >
-      This role is used for LKU operations on AIX >= 7.2 machines managed by HMC
+      This role is used for LKU operations on AIX >= 7.2 machines managed by HMC or PowerVC
     author:
       - Nitish K Mishra
     options:
@@ -44,3 +44,59 @@ argument_specs:
           Specifies the fixes in the directory to be applied.
           If not specified all the fixes in the given directory will be applied.
         default: all
+
+      live_kernel_update_managed_by:
+        type: str
+        required: false
+        description: >
+          Specifies the management type of the LPAR. hmc uses geninstall -k
+          and powervc uses the ibm.power_aix.lku module.
+        default: hmc
+        choices:
+          - hmc
+          - powervc
+
+      live_kernel_update_pvc_name:
+        type: str
+        required: false
+        description: >
+          Specifies host name of the PowerVC managing the target AIX node
+          if, live_kernel_update_managed_by is powervc and LKU is not running in preview mode.
+        default: ""
+
+      live_kernel_update_pvc_user:
+        type: str
+        required: false
+        description: >
+          Specifies the PowerVC user name.
+        default: ""
+
+      live_kernel_update_pvc_password:
+        type: str
+        required: false
+        no_log: true
+        description: >
+          Specifies the PowerVC password.
+        default: ""
+
+      live_kernel_update_pvc_project:
+        type: str
+        required: false
+        description: >
+          Specifies the PowerVC project. If not specified the default project is used.
+        default: ""
+
+      live_kernel_update_lvupdate_data:
+        type: dict
+        required: false
+        description: >
+          Content of lvupdate.data keyed by stanza. When set, the role validates
+          and writes the file before running LKU. When empty the file must already exist.
+        default: {}
+
+      live_kernel_update_lvupdate_data_path:
+        type: str
+        required: false
+        description: >
+          Location of the lvupdate.data file to create and check.
+        default: /var/adm/ras/liveupdate/lvupdate.data

@@ -5,3 +5,76 @@ live_kernel_update_hmc_password: ""
 live_kernel_update_preview_mode: true
 live_kernel_update_directory: ""
 live_kernel_update_file_name: all
+
+# Stanzas of lvupdate.data in the order they are written, with their valid
+# attributes. Source: /var/adm/ras/liveupdate/lvupdate.template (AIX 7.3).
+live_kernel_update_lvupdate_schema:
+  general:
+    - kext_check
+    - cpu_reduction
+    - ipsec_auto_migrate
+    - disable_wallmsg
+    - audit_stream_check
+    - disable_ras_artex
+    - do_disk_open
+    - led_timeout
+    - ai_estimator
+    - mcr_fork_tunable
+  disks:
+    - nhdisk
+    - mhdisk
+    - alt_nhdisk
+    - tohdisk
+    - tshdisk
+  hmc:
+    - lpar_id
+    - alt_lpar_id
+    - management_console
+    - user
+    - clone_from_hmc_profile
+    - apply_hmc_proc_compat
+  pvc:
+    - management_console
+    - user
+    - project
+    - storage_template_override
+    - destination
+    - force_migration
+    - pvc_disable_storage_model_check
+    - pvc_disable_moveadapter
+    - pvc_rootvg_clone
+    - pvc_poll_timeout
+    - pvc_compute_template
+    - pvc_lpar_dynamic_resize
+    - pvc_proc_compat
+  trace:
+    - trc_option
+  llvupdate:
+    - llu
+    - retries
+    - timeout
+
+# Attributes that only accept yes or no
+live_kernel_update_lvupdate_yes_no_attrs:
+  general:
+    - kext_check
+    - cpu_reduction
+    - ipsec_auto_migrate
+    - disable_wallmsg
+    - audit_stream_check
+    - disable_ras_artex
+    - do_disk_open
+    - ai_estimator
+    - mcr_fork_tunable
+  hmc:
+    - clone_from_hmc_profile
+    - apply_hmc_proc_compat
+  pvc:
+    - force_migration
+    - pvc_disable_storage_model_check
+    - pvc_disable_moveadapter
+    - pvc_rootvg_clone
+    - pvc_lpar_dynamic_resize
+    - pvc_proc_compat
+  llvupdate:
+    - llu

@@ -149,6 +149,7 @@ def perform_lku(module):
     result['rc'] = rc
     result['stdout'] = stdout
     result['stderr'] = stderr
+    result['changed'] = rc == 0
 
     if rc != 0:
         msg = "\nFailed to perform Live kernel update. Check the error in results."
