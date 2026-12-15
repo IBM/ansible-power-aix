@@ -1,0 +1,37 @@
+---
+# Verify the integrity of mksysb and savevg backup images and write a JSON report
+# for alerting. The role is read-only, it does not restore or modify any image.
+- name: Verify backup image integrity on AIX
+  hosts: "{{ host_name }}"
+  gather_facts: false
+  become: true
+  vars:
+    host_name: all
+    backup_verify_images:
+      - name: rootvg_mksysb
+        type: mksysb
+        # Full path of the mksysb image file or tape device, e.g. /backups/rootvg.mksysb
+        location: /backups/rootvg.mksysb
+      - name: datavg_savevg
+        type: savevg
+        # Full path of the savevg image file or tape device, e.g. /backups/datavg.savevg
+        location: /backups/datavg.savevg
+        # Optional: checksum recorded at backup time with csum -h SHA1 <image>.
+        # Remove this key to skip the checksum check
+        checksum: a94a8fe5ccb19ba61c4c0873d391e987982fbbd3
+    # Maximum accepted age of an image file in days
+    backup_verify_max_age_days: 7
+    # Minimum accepted size of an image file in MB
+    backup_verify_min_size_mb: 1
+    # Read the complete image, slow for large images
+    backup_verify_deep_check: true
+    # MD5 or SHA1
+    backup_verify_checksum_algorithm: SHA1
+    # Report directory on the controller, one JSON file per host
+    backup_verify_report_dir: /tmp/backup_verify_reports
+    # Fail the play when an image failed verification
+    backup_verify_fail_on_error: false
+  tasks:
+    - name: Verify the backup images
+      ansible.builtin.include_role:
+        name: backup_verify

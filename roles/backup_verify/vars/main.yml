@@ -1,0 +1,21 @@
+---
+# Read-only AIX commands used to check an image. Each is called with the image location appended.
+# -l displays the backup information (requires -f), -s selects a user volume group backup (savevg) instead of rootvg.
+backup_verify_header_command:
+  mksysb: lsmksysb -l -f
+  savevg: listvgbackup -s -l -f
+
+# Full read of the image. Without -l and -r the command lists every file in the backup and does not restore anything.
+# Output is discarded, only the return code is used.
+backup_verify_deep_command:
+  mksysb: lsmksysb -f
+  savevg: listvgbackup -s -f
+
+backup_verify_supported_types:
+  - mksysb
+  - savevg
+
+# Hash algorithms accepted by csum -h (case sensitive on AIX, the role converts the value to upper case).
+backup_verify_supported_algorithms:
+  - MD5
+  - SHA1

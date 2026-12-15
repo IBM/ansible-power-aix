@@ -1,0 +1,84 @@
+---
+- name: Validate backup_verify role variables
+  ansible.builtin.assert:
+    that:
+      - backup_verify_images is sequence
+      - backup_verify_images is not string
+      - backup_verify_images | length > 0
+      - >-
+        backup_verify_images | selectattr('name', 'defined') | selectattr('name', 'string') |
+        rejectattr('name', 'equalto', '') | list | length == backup_verify_images | length
+      - >-
+        backup_verify_images | selectattr('location', 'defined') | selectattr('location', 'string') |
+        rejectattr('location', 'equalto', '') | list | length == backup_verify_images | length
+      - backup_verify_images | selectattr('type', 'defined') | list | length == backup_verify_images | length
+      - backup_verify_images | map(attribute='type') | difference(backup_verify_supported_types) | length == 0
+      - >-
+        backup_verify_images | selectattr('checksum_algorithm', 'defined') | map(attribute='checksum_algorithm') |
+        map('upper') | difference(backup_verify_supported_algorithms) | length == 0
+      - backup_verify_max_age_days | int >= 1
+      - backup_verify_min_size_mb | int >= 0
+      - backup_verify_checksum_algorithm | upper in backup_verify_supported_algorithms
+    fail_msg: >-
+      backup_verify_images must be a non-empty list of entries with a non-empty name, type (mksysb or savevg) and a non-empty location.
+      backup_verify_max_age_days must be >= 1, backup_verify_min_size_mb >= 0 and
+      backup_verify_checksum_algorithm, also when set for an image, one of {{ backup_verify_supported_algorithms | join(', ') }}.
+    quiet: true
+
+- name: Get the current time of the target node
+  ansible.builtin.setup:
+    gather_subset: min
+    filter: ansible_date_time
+  check_mode: false
+
+- name: Initialise the verification results
+  ansible.builtin.set_fact:
+    backup_verify_results: []
+
+- name: Verify each backup image
+  ansible.builtin.include_tasks: verify_image.yml
+  loop: "{{ backup_verify_images }}"
+  loop_control:
+    loop_var: backup_verify_image
+    label: "{{ backup_verify_image.name }}"
+
+- name: Build the verification report
+  ansible.builtin.set_fact:
+    backup_verify_report:
+      host: "{{ inventory_hostname }}"
+      generated: "{{ now(utc=true).isoformat() }}"
+      overall_status: "{{ 'FAILED' if backup_verify_results | selectattr('status', 'equalto', 'FAILED') | list | length > 0 else 'PASSED' }}"
+      total: "{{ backup_verify_results | length }}"
+      passed: "{{ backup_verify_results | selectattr('status', 'equalto', 'PASSED') | list | length }}"
+      failed: "{{ backup_verify_results | selectattr('status', 'equalto', 'FAILED') | list | length }}"
+      images: "{{ backup_verify_results }}"
+
+- name: Create the report directory on the controller
+  ansible.builtin.file:
+    path: "{{ backup_verify_report_dir }}"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  become: false
+
+- name: Write the JSON report on the controller
+  ansible.builtin.copy:
+    content: "{{ backup_verify_report | to_nice_json }}\n"
+    dest: "{{ backup_verify_report_dir }}/{{ inventory_hostname }}.json"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+
+- name: Show the failed backup images
+  ansible.builtin.debug:
+    msg: "{{ item.name }} ({{ item.location }}): {{ item.failures | join('; ') }}"
+  loop: "{{ backup_verify_results | selectattr('status', 'equalto', 'FAILED') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Fail when a backup image failed verification
+  ansible.builtin.fail:
+    msg: "{{ backup_verify_report.failed }} of {{ backup_verify_report.total }} backup images failed verification."
+  when:
+    - backup_verify_fail_on_error | bool
+    - backup_verify_report.overall_status == 'FAILED'
