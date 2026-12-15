@@ -23,3 +23,25 @@
       ibm.power_aix.mpio:
         device: hdisk1
         parent: vscsi0
+
+    # Paths are removed with rmpath. A device must keep at least one path, so
+    # parent, connection or path_id is required. Use check mode to preview.
+    - name: Unconfigure the paths from a parent to a device
+      ibm.power_aix.mpio:
+        state: defined
+        device: hdisk1
+        parent: vscsi0
+        connection: "5,0"
+
+    - name: Delete the path definitions from a parent to a device
+      ibm.power_aix.mpio:
+        state: absent
+        device: hdisk1
+        parent: vscsi0
+
+    - name: Delete a path by path ID on a locked device
+      ibm.power_aix.mpio:
+        state: absent
+        device: hdisk1
+        path_id: 2
+        force: true
