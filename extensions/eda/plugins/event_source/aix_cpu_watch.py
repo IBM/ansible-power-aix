@@ -8,8 +8,14 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
+
+try:
+    from datetime import UTC
+except ImportError:
+    UTC = timezone.utc  # type: ignore[attr-defined]
+
 import logging
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 

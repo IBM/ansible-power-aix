@@ -9,12 +9,18 @@ from __future__ import annotations
 
 import asyncio
 import csv
+from datetime import datetime, timezone
+
+try:
+    from datetime import UTC
+except ImportError:
+    UTC = timezone.utc  # type: ignore[attr-defined]
+
 import hashlib
 import logging
+from pathlib import Path
 import sys
 import tempfile
-from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -971,8 +977,6 @@ class FLRTMonitor:
 
 
 if __name__ == "__main__":
-    # Allow testing the plugin standalone
-
     class MockQueue:
         """Mock queue for testing."""
 
@@ -989,7 +993,6 @@ if __name__ == "__main__":
             "emit_on_startup": True,
             "log_level": "INFO",
         }
-
         await main(queue, args)
 
     asyncio.run(test())

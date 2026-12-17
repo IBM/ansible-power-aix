@@ -10,10 +10,16 @@ __metaclass__ = type
 
 import asyncio
 import contextlib
+from datetime import datetime, timezone
+
+try:
+    from datetime import UTC
+except ImportError:
+    UTC = timezone.utc  # type: ignore[attr-defined]
+
 import logging
-import re
-from datetime import UTC, datetime
 from pathlib import Path
+import re
 from typing import Any
 
 import paramiko
