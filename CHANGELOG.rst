@@ -5,6 +5,26 @@
 Releases
 ========
 
+Version 2.4.1
+-------------
+Notes
+  * Fixed all the EDA linting issues reported by Red hat automation hub.
+
+Availability
+  * `Automation Hub v2.4.1`_
+  * `Galaxy v2.4.1`_
+  * `GitHub v2.4.1`_
+
+.. _Automation Hub v2.4.1:
+   https://cloud.redhat.com/ansible/automation-hub/ibm/power_aix
+
+.. _Galaxy v2.4.1:
+   https://galaxy.ansible.com/download/ibm-power_aix-2.4.1.tar.gz
+
+.. _GitHub v2.4.1:
+   https://github.com/IBM/ansible-power-aix/raw/dev-collection/builds/ibm-power_aix-2.4.1.tar.gz
+
+
 Version 2.4.0
 -------------
 Notes
