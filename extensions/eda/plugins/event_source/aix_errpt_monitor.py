@@ -1,33 +1,20 @@
-# Copyright: (c) 2020- IBM, Inc
+# Copyright (c) 2024, IBM Corporation
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
-# Copyright (c) IBM
 # SPDX-License-Identifier: Apache-2.0
 
-# =============================================================================
-# aix_errpt_monitor.py
-#
-# EDA Event Source Plugin — monitors the AIX system error log (errpt) on one
-# or more remote AIX hosts over SSH and pushes new error entries into the
-# ansible-rulebook event queue so EDA rules can react automatically.
-#
-# HOW IT WORKS (simple version):
-#   1. On startup  → SSH into each AIX host, read the current error log,
-#                    remember the newest entry seen (the "watermark").
-#   2. Every N sec → SSH back in, ask AIX for entries since last poll,
-#                    drop anything already seen, push the rest to EDA.
-#   3. EDA rules   → fire Ansible playbooks based on severity / class.
-# =============================================================================
+"""EDA Event Source Plugin — monitors AIX errpt log on remote AIX hosts."""
+
 
 from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import paramiko  # pylint: disable=import-error
+import paramiko
 
 _logger = logging.getLogger("ibm.power_aix.aix_errpt_monitor")
 
@@ -358,7 +345,7 @@ def get_current_timestamp() -> str:
     Example return value: '2026-05-01T10:23:44.123456+00:00'
     This is stamped onto every event so EDA rules know when it was emitted.
     """
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def get_poll_timestamp() -> str:
@@ -388,7 +375,7 @@ def get_aix_timestamp(ssh_client: paramiko.SSHClient) -> str:
         result = stdout.read().decode(errors="ignore").strip()
         if result and len(result) == _AIX_TS_LEN and result.isdigit():
             return result
-    except Exception:
+    except (OSError, paramiko.SSHException, ValueError, TypeError):
         _logger.warning("Could not read AIX clock; using runner clock.", exc_info=True)
     # Fallback — runner local clock (may be wrong timezone but better than nothing)
     return datetime.now().astimezone().strftime("%m%d%H%M%y")
@@ -513,7 +500,7 @@ def build_errpt_cmd(args: dict[str, Any], last_poll_time: str | None) -> str:
         cmd += f" -d {_normalize_list_arg(args['error_class'])}"     # filter by class (H/S/O/U)
 
     if args.get("error_type"):
-        cmd += f" -T {_normalize_list_arg(args['error_type'])}"      # filter by type (PERM/TEMP/...)
+        cmd += f" -T {_normalize_list_arg(args['error_type'])}"  # filter by type
 
     if args.get("include_labels"):
         cmd += f" -J {_normalize_list_arg(args['include_labels'])}"  # whitelist specific labels

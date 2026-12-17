@@ -1,24 +1,9 @@
-# Copyright: (c) 2020- IBM, Inc
+# Copyright (c) 2024, IBM Corporation
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
-# Copyright (c) IBM
 # SPDX-License-Identifier: Apache-2.0
-# pylint: disable=duplicate-code
 
-# =============================================================================
-# aix_audit_events.py
-#
-# EDA Event Source Plugin — streams AIX audit records from one or more remote
-# AIX hosts over SSH and pushes the requested audit events into the
-# ansible-rulebook event queue so EDA rules can react automatically.
-#
-# HOW IT WORKS (simple version):
-#   1. On startup  → SSH into each AIX host, check that auditing is running
-#                    and that stream mode is enabled.
-#   2. Streaming   → run "auditstream | auditpr -v" and parse each record
-#                    (header line + indented tail lines) as it arrives.
-#   3. EDA rules   → fire Ansible playbooks based on the audit event name.
-#   4. On failure  → emit an error event, wait, then reconnect.
-# =============================================================================
+"""EDA Event Source Plugin — streams AIX audit records from remote AIX hosts."""
+
 
 from __future__ import absolute_import, annotations, division, print_function
 __metaclass__ = type
@@ -27,11 +12,11 @@ import asyncio
 import contextlib
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import paramiko  # pylint: disable=import-error
+import paramiko
 
 _logger = logging.getLogger("ibm.power_aix.aix_audit_events")
 
@@ -248,7 +233,7 @@ def get_current_timestamp() -> str:
         str: ISO 8601 timestamp (e.g., '2026-04-01T06:54:42.123456+00:00')
 
     """
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def load_ssh_key(key_path: str | None) -> paramiko.PKey | None:
@@ -615,7 +600,7 @@ async def stream_host_events(
         while True:
             try:
                 line = await asyncio.wait_for(line_queue.get(), timeout=FLUSH_INTERVAL)
-            except asyncio.TimeoutError:  # noqa: UP041  # not builtin TimeoutError before Python 3.11
+            except TimeoutError:
                 # Stream is quiet: emit the buffered record now
                 await emit_record(hostname, current_header, current_tail, config, event_queue)
                 current_header, current_tail = None, []
@@ -679,7 +664,9 @@ async def monitor_host(
             else:
                 _logger.info("Streaming audit events from host '%s'", hostname)
                 await stream_host_events(ssh_client, hostname, config, event_queue)
-                await event_queue.put(create_error_event(hostname, "Audit stream ended; reconnecting."))
+                await event_queue.put(
+                    create_error_event(hostname, "Audit stream ended; reconnecting."),
+                )
 
         except (OSError, paramiko.SSHException) as e:
             # Emit error event
@@ -702,7 +689,8 @@ async def main(queue: asyncio.Queue, args: dict[str, Any]) -> None:
 
     Args:
         queue: Event queue provided by ansible-rulebook
-        args: Configuration parameters (hosts, events, audit_class, exclude_logins, reconnect_interval)
+        args: Configuration parameters (hosts, events, audit_class,
+            exclude_logins, reconnect_interval)
 
     Note:
         Validates required args. Event and class names are checked before use in shell commands.

@@ -1,12 +1,9 @@
-
-# Copyright: (c) 2020- IBM, Inc
+# Copyright (c) 2024, IBM Corporation
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
-
-# Copyright (c) IBM
 # SPDX-License-Identifier: Apache-2.0
-#
 
-# pylint: disable=duplicate-code
+"""EDA Event Source Plugin — monitor IBM FLRT for security fixes and HIPER updates."""
+
 
 from __future__ import annotations
 
@@ -16,20 +13,20 @@ import hashlib
 import logging
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 try:
-    import aiohttp  # pylint: disable=import-error
+    import aiohttp
     HAS_AIOHTTP = True
 except ImportError:
     HAS_AIOHTTP = False
 
 try:
-    import aiofiles  # pylint: disable=import-error
-    import aiofiles.os  # pylint: disable=import-error
+    import aiofiles
+    import aiofiles.os
     HAS_AIOFILES = True
 except ImportError:
     HAS_AIOFILES = False
@@ -312,7 +309,9 @@ consecutive_errors:
 
 
 # Default IBM FLRT HIPER/Security CSV URL
-DEFAULT_CSV_URL = "https://www3.software.ibm.com/ibmdl/pub/software/server/flrtvc/hiper_security.csv"
+DEFAULT_CSV_URL = (
+    "https://www3.software.ibm.com/ibmdl/pub/software/server/flrtvc/hiper_security.csv"
+)
 
 # Constants
 MIN_POLL_INTERVAL = 300  # 5 minutes minimum to avoid overwhelming IBM servers
@@ -329,14 +328,11 @@ HTTP_OK = 200  # HTTP status code for successful requests
 class FLRTMonitorError(Exception):
     """Base exception for FLRT Monitor errors."""
 
-
 class FLRTDownloadError(FLRTMonitorError):
     """Exception raised when CSV download fails."""
 
-
 class FLRTConfigError(FLRTMonitorError):
     """Exception raised for configuration errors."""
-
 
 # Configure logging
 def setup_logging(log_level: str = "INFO") -> logging.Logger:
@@ -372,7 +368,6 @@ def setup_logging(log_level: str = "INFO") -> logging.Logger:
     logger.addHandler(handler)
     return logger
 
-
 async def _initialize_monitor(monitor: FLRTMonitor, logger: logging.Logger) -> None:
     """Initialize the FLRT monitor.
 
@@ -391,7 +386,6 @@ async def _initialize_monitor(monitor: FLRTMonitor, logger: logging.Logger) -> N
         logger.exception("Initialization failed")
         msg = f"Initialization failed: {e!s}"
         raise FLRTMonitorError(msg) from e
-
 
 async def _emit_startup_events(
     monitor: FLRTMonitor,
@@ -414,7 +408,6 @@ async def _emit_startup_events(
             await queue.put(event)
     except (OSError, ValueError, RuntimeError):
         logger.exception("Failed to get initial vulnerabilities")
-
 
 async def _check_for_updates_iteration(
     monitor: FLRTMonitor,
@@ -446,7 +439,6 @@ async def _check_for_updates_iteration(
             logger.debug("Emitted event for %s", event.get("component", "unknown"))
     else:
         logger.debug("No new vulnerabilities found")
-
 
 async def _monitoring_loop(
     monitor: FLRTMonitor,
@@ -486,19 +478,21 @@ async def _monitoring_loop(
                 "type": "error",
                 "error": str(e),
                 "consecutive_errors": consecutive_errors,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(UTC).isoformat(),
             }
             await queue.put(error_event)
 
             if consecutive_errors >= max_consecutive_errors:
-                logger.critical("Too many consecutive errors (%s). Stopping monitor.", consecutive_errors)
+                logger.critical(
+                    "Too many consecutive errors (%s). Stopping monitor.",
+                    consecutive_errors,
+                )
                 break
 
             # Exponential backoff
             backoff_delay = min(60 * (2 ** consecutive_errors), 300)  # Max 5 minutes
             logger.info("Waiting %ss before retry...", backoff_delay)
             await asyncio.sleep(backoff_delay)
-
 
 async def main(
     queue: asyncio.Queue,
@@ -524,7 +518,7 @@ async def main(
         error_event = {
             "type": "error",
             "error": f"Configuration error: {e!s}",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         }
         await queue.put(error_event)
         logger.exception("Configuration error")
@@ -545,7 +539,10 @@ async def main(
 
     logger.info(
         "Configuration: poll_interval=%ss, filter_type=%s, min_cvss_score=%s, max_retries=%s",
-        config["poll_interval"], config["filter_type"], config["min_cvss_score"], config["max_retries"],
+        config["poll_interval"],
+        config["filter_type"],
+        config["min_cvss_score"],
+        config["max_retries"],
     )
 
     # Initialize monitor
@@ -555,7 +552,7 @@ async def main(
         error_event = {
             "type": "error",
             "error": str(e),
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         }
         await queue.put(error_event)
         return
@@ -566,7 +563,6 @@ async def main(
 
     # Run monitoring loop
     await _monitoring_loop(monitor, queue, config["poll_interval"], config["csv_url"], logger)
-
 
 def validate_configuration(args: dict[str, Any], logger: logging.Logger) -> dict[str, Any]:
     """Validate and normalize configuration parameters.
@@ -650,14 +646,14 @@ def validate_configuration(args: dict[str, Any], logger: logging.Logger) -> dict
 
     return config
 
-
-class FLRTMonitor:  # pylint: disable=too-many-instance-attributes
+class FLRTMonitor:
     """Monitor IBM FLRT CSV for changes and new vulnerabilities."""
 
     def __init__(
         self,
         csv_url: str,
         cache_file: str,
+        *,
         filter_type: str = "all",
         filter_product: str = "",
         min_cvss_score: float = 0.0,
@@ -710,7 +706,11 @@ class FLRTMonitor:  # pylint: disable=too-many-instance-attributes
             cache_size_mb = cache_stat.st_size / (1024 * 1024)
 
             if cache_size_mb > MAX_CACHE_SIZE_MB:
-                self.logger.warning("Cache file size (%.2fMB) exceeds maximum (%sMB). Removing old cache.", cache_size_mb, MAX_CACHE_SIZE_MB)
+                self.logger.warning(
+                    "Cache file size (%.2fMB) exceeds maximum (%sMB). Removing old cache.",
+                    cache_size_mb,
+                    MAX_CACHE_SIZE_MB,
+                )
                 await aiofiles.os.remove(str(cache_path))
                 return
 
@@ -748,7 +748,10 @@ class FLRTMonitor:  # pylint: disable=too-many-instance-attributes
                 self.logger.debug("Download attempt %s/%s", attempt + 1, self.max_retries)
 
                 timeout = aiohttp.ClientTimeout(total=self.request_timeout)
-                async with aiohttp.ClientSession(timeout=timeout) as session, session.get(self.csv_url) as response:
+                async with (
+                    aiohttp.ClientSession(timeout=timeout) as session,
+                    session.get(self.csv_url) as response,
+                ):
                     if response.status != HTTP_OK:
                         msg = f"HTTP {response.status}: {response.reason}"
                         raise FLRTDownloadError(msg)
@@ -814,7 +817,11 @@ class FLRTMonitor:  # pylint: disable=too-many-instance-attributes
                 if entry_id not in self.previous_entries:
                     event = self._create_event(row)
                     events.append(event)
-                    self.logger.info("New vulnerability: %s (CVSS: %s)", event["component"], event["cvss_max"])
+                    self.logger.info(
+                        "New vulnerability: %s (CVSS: %s)",
+                        event["component"],
+                        event["cvss_max"],
+                    )
 
             # Update cache using aiofiles
             try:
@@ -946,15 +953,14 @@ class FLRTMonitor:  # pylint: disable=too-many-instance-attributes
             "cvss_max": cvss_max,
             "cves": cves,
             "reboot_required": row.get("reboot", "unknown"),
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "source": "flrt_monitor",
         }
-
 
 if __name__ == "__main__":
     # Allow testing the plugin standalone
 
-    class MockQueue:  # pylint: disable=too-few-public-methods
+    class MockQueue:
         """Mock queue for testing."""
 
         async def put(self, item: dict[str, Any]) -> None:
@@ -964,7 +970,6 @@ if __name__ == "__main__":
                 item: Event dictionary to add to queue
 
             """
-
     async def test() -> None:
         """Test function for FLRT monitor.
 

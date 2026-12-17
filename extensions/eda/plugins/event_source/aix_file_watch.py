@@ -1,21 +1,19 @@
-# Copyright: (c) 2020- IBM, Inc
+# Copyright (c) 2024, IBM Corporation
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
-
-# Copyright (c) IBM
 # SPDX-License-Identifier: Apache-2.0
-#
 
-# pylint: disable=duplicate-code,no-else-return
+"""EDA Event Source Plugin — Watch file modifications on AIX hosts over SSH."""
+
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import paramiko  # pylint: disable=import-error
+import paramiko
 
 logger = logging.getLogger("ibm.power_aix.aix_file_watch")
 
@@ -233,7 +231,7 @@ def get_current_timestamp() -> str:
         str: ISO 8601 timestamp (e.g., '2026-04-01T06:54:42.123456+00:00')
 
     """
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def load_ssh_key(key_path: str | None) -> paramiko.PKey | None:
@@ -356,7 +354,10 @@ def get_file_checksum(ssh_client: paramiko.SSHClient, file_path: str) -> str:
     return "unknown"
 
 
-def get_file_info(ssh_client: paramiko.SSHClient, file_path: str) -> dict[str, Any]:  # pylint: disable=inconsistent-return-statements
+def get_file_info(
+    ssh_client: paramiko.SSHClient,
+    file_path: str,
+) -> dict[str, Any]:
     """Get complete file information including checksum, permissions, ownership, and size.
 
     Uses ls -la for file attributes and csum for content checksum.
@@ -394,10 +395,6 @@ def get_file_info(ssh_client: paramiko.SSHClient, file_path: str) -> dict[str, A
 
         # Get checksum
         checksum = get_file_checksum(ssh_client, file_path)
-
-    except (OSError, ValueError) as e:
-        return {"exists": False, "error": str(e)}
-    else:
         return {
             "exists": True,
             "checksum": checksum,
@@ -405,6 +402,8 @@ def get_file_info(ssh_client: paramiko.SSHClient, file_path: str) -> dict[str, A
             "owner": owner,
             "size": size,
         }
+    except (OSError, ValueError) as e:
+        return {"exists": False, "error": str(e)}
 
 
 def detect_changes(
@@ -453,6 +452,7 @@ def detect_changes(
 def create_file_event(
     hostname: str,
     file_path: str,
+    *,
     action: str,
     current_info: dict[str, Any],
     previous_info: dict[str, Any] | None,

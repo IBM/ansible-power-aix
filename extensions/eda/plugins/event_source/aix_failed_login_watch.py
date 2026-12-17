@@ -1,24 +1,22 @@
-from __future__ import annotations
-
-# Copyright: (c) 2020- IBM, Inc
+# Copyright (c) 2024, IBM Corporation
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
-
-# Copyright (c) IBM
 # SPDX-License-Identifier: Apache-2.0
-#
 
-# pylint: disable=duplicate-code,no-else-return
+"""EDA Event Source Plugin — Watch failed login attempts of AIX users over SSH."""
+
+
+from __future__ import annotations
 
 import asyncio
 import contextlib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 import logging
 from pathlib import Path
 import re
 import shlex
 from typing import Any
 
-import paramiko  # pylint: disable=import-error
+import paramiko
 logger = logging.getLogger("ibm.power_aix.aix_failed_login_watch")
 
 DOCUMENTATION = r"""
@@ -263,7 +261,7 @@ USER_NAME = re.compile(r"^[A-Za-z0-9_.$@-]+$")
 
 def get_current_timestamp() -> str:
     """Get current UTC timestamp in ISO 8601 format for event timestamping."""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def to_int(value: object) -> int:
@@ -278,13 +276,14 @@ def to_iso(epoch: int) -> str:
     """Return an ISO 8601 UTC timestamp for epoch seconds, or '' if epoch is 0."""
     if not epoch:
         return ""
-    return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat()
+    return datetime.fromtimestamp(epoch, tz=UTC).isoformat()
 
 
 def parse_lsuser(stdout: str) -> list[dict[str, str]]:
     """Parse 'lsuser -C' output into a list of dicts {attribute: value}, one per user.
 
-    A header line such as '#name:loginretries:account_locked' applies to the user lines that follow it.
+    A header line such as '#name:loginretries:account_locked' applies to
+    the user lines that follow it.
     """
     header = None
     users = []
@@ -329,7 +328,12 @@ def build_command(users: list[str] | None, load_module: str) -> str:
     return "/usr/sbin/lsuser " + shlex.join(["-R", load_module, "-C", "-a", *ATTRIBUTES, target])
 
 
-def create_event(hostname: str, entry: dict[str, Any], action: str, previous_count: int | None = None) -> dict[str, Any]:
+def create_event(
+    hostname: str,
+    entry: dict[str, Any],
+    action: str,
+    previous_count: int | None = None,
+) -> dict[str, Any]:
     """Create a standardized event dictionary for a user with failed logins."""
     event = {
         "timestamp": get_current_timestamp(),
@@ -340,7 +344,8 @@ def create_event(hostname: str, entry: dict[str, Any], action: str, previous_cou
     }
     if previous_count is not None:
         event["previous_count"] = previous_count
-        event["new_failures"] = entry["count"] - previous_count if entry["count"] > previous_count else entry["count"]
+        cur_cnt = entry["count"]
+        event["new_failures"] = cur_cnt - previous_count if cur_cnt > previous_count else cur_cnt
     return event
 
 
@@ -368,12 +373,12 @@ def detect_events(
     Args:
         hostname: Monitored host.
         entries: Entries built from the current lsuser output.
-        previous: State of the previous poll {user: {count, epoch}}, or None for the first poll of the host.
+        previous: State of previous poll {user: {count, epoch}}, or None for first poll.
         threshold: Minimum failed login count to emit an event.
         emit_initial: Emit "initial" events on the first poll.
 
     Note:
-        A failed login is detected when the count increased, or when the time of the last failed login changed
+        A failed login is detected when count increased, or time of last failed login changed
         (the count may have been reset by a successful login in between).
 
     Returns:
@@ -401,7 +406,7 @@ def detect_events(
 
 
 def load_ssh_key(key_path: str | None) -> paramiko.PKey | None:
-    """Load SSH private key from file. Tries RSA, ECDSA and Ed25519. Returns None if it cannot be loaded."""
+    """Load SSH private key from file. Tries RSA, ECDSA and Ed25519."""
     if not key_path:
         return None
     for key_class in (paramiko.RSAKey, paramiko.ECDSAKey, paramiko.Ed25519Key):
@@ -411,7 +416,7 @@ def load_ssh_key(key_path: str | None) -> paramiko.PKey | None:
 
 
 def create_ssh_client(host_info: dict[str, Any]) -> paramiko.SSHClient:
-    """Create and establish SSH connection to a remote AIX host using Paramiko with strict host key checking."""
+    """Create and establish SSH connection to remote AIX host with strict host key checking."""
     hostname = host_info["host"]
     username = host_info.get("username", "root")
     port = int(host_info.get("port", 22))
@@ -455,7 +460,7 @@ def create_ssh_client(host_info: dict[str, Any]) -> paramiko.SSHClient:
 
 
 def run_remote_command(host_info: dict[str, Any], command: str) -> str:
-    """Run a command on the AIX host and return its standard output. Raises RuntimeError if the exit code is not 0."""
+    """Run command on AIX host and return stdout. Raises RuntimeError if exit code != 0."""
     timeout = int(host_info.get("timeout", 10))
     client = create_ssh_client(host_info)
     try:
@@ -486,11 +491,11 @@ async def poll_host(
     Emits an error event, and keeps the previous state, if the host cannot be read.
 
     Note:
-        A rejected SSH login is itself a failed login on the monitored host. Retrying it every interval would
-        count against the loginretries of the SSH user and lock it out, so polling of the host must stop.
+        A rejected SSH login is itself a failed login on the monitored host. Retrying it
+        every interval counts against loginretries, so polling of the host must stop.
 
     Returns:
-        bool: False if the host must not be polled again (authentication failed), otherwise True
+        bool: False if the host must not be polled again (auth failed), otherwise True
 
     """
     hostname = host_info["host"]
@@ -498,7 +503,10 @@ async def poll_host(
     try:
         output = await asyncio.to_thread(run_remote_command, host_info, command)
     except paramiko.AuthenticationException as e:
-        msg = f"{e} Polling of this host is stopped to avoid locking the SSH user out with repeated failed logins."
+        msg = (
+            f"{e} Polling of this host is stopped to avoid locking the SSH user out "
+            "with repeated failed logins."
+        )
         logger.exception("Polling host '%s' failed: %s", hostname, msg)
         await event_queue.put(create_error_event(hostname, msg))
         return False
@@ -509,11 +517,13 @@ async def poll_host(
 
     entries = [build_entry(r) for r in parse_lsuser(output)]
     if not entries:
-        # Never replace the state with an empty one, or every failure would be reported again at the next poll
+        # Never replace state with empty one, or failure reported again at next poll
         await event_queue.put(create_error_event(hostname, "lsuser returned no users"))
         return True
 
-    events, states[hostname] = detect_events(hostname, entries, states.get(hostname), threshold, emit_initial=emit_initial)
+    events, states[hostname] = detect_events(
+        hostname, entries, states.get(hostname), threshold, emit_initial=emit_initial,
+    )
     for event in events:
         await event_queue.put(event)
     return True
@@ -524,7 +534,8 @@ async def main(queue: asyncio.Queue, args: dict[str, Any]) -> None:
 
     Args:
         queue: Event queue provided by ansible-rulebook
-        args: Configuration parameters (hosts, interval, threshold, users, load_module, emit_initial)
+        args: Configuration parameters (hosts, interval, threshold,
+            users, load_module, emit_initial)
 
     Note:
         Runs an infinite loop with asyncio.sleep between polls. Validates required args.
@@ -558,9 +569,14 @@ async def main(queue: asyncio.Queue, args: dict[str, Any]) -> None:
 
     while active_hosts:
         results = await asyncio.gather(
-            *(poll_host(h, command, threshold, states, queue, emit_initial=emit_initial) for h in active_hosts),
+            *(
+                poll_host(h, command, threshold, states, queue, emit_initial=emit_initial)
+                for h in active_hosts
+            ),
         )
-        active_hosts = [h for h, keep_polling in zip(active_hosts, results, strict=False) if keep_polling]
+        active_hosts = [
+            h for h, keep_polling in zip(active_hosts, results, strict=False) if keep_polling
+        ]
         if active_hosts:
             await asyncio.sleep(check_interval)
 
@@ -572,26 +588,35 @@ if __name__ == "__main__":
     import getpass
     import json
 
-    class MockQueue:  # pylint: disable=too-few-public-methods
+    class MockQueue:
         """Print events instead of sending them to ansible-rulebook."""
 
         async def put(self, event: dict[str, Any]) -> None:
             """Print the event."""
             print(json.dumps(event), flush=True)  # noqa: T201
 
-    parser = argparse.ArgumentParser(description="Run aix_failed_login_watch outside of ansible-rulebook.")
+    parser = argparse.ArgumentParser(
+        description="Run aix_failed_login_watch outside of ansible-rulebook.",
+    )
     parser.add_argument("--host", required=True)
     parser.add_argument("--username", default="root")
     parser.add_argument("--key-path")
     parser.add_argument("--ask-pass", action="store_true", help="Prompt for the SSH password")
     parser.add_argument("--known-hosts-file", default="~/.ssh/known_hosts")
-    parser.add_argument("--timeout", type=int, default=10, help="SSH connect and command timeout in seconds")
+    parser.add_argument(
+        "--timeout", type=int, default=10, help="SSH connect and command timeout in seconds",
+    )
     parser.add_argument("--interval", type=int, default=10)
     parser.add_argument("--threshold", type=int, default=1)
     parser.add_argument("--emit-initial", action="store_true")
     cli = parser.parse_args()
 
-    host = {"host": cli.host, "username": cli.username, "known_hosts_file": cli.known_hosts_file, "timeout": cli.timeout}
+    host = {
+        "host": cli.host,
+        "username": cli.username,
+        "known_hosts_file": cli.known_hosts_file,
+        "timeout": cli.timeout,
+    }
     if cli.key_path:
         host["key_path"] = cli.key_path
     if cli.ask_pass:
@@ -601,6 +626,11 @@ if __name__ == "__main__":
     asyncio.run(
         main(
             MockQueue(),  # type: ignore[arg-type]
-            {"hosts": [host], "interval": cli.interval, "threshold": cli.threshold, "emit_initial": cli.emit_initial},
+            {
+                "hosts": [host],
+                "interval": cli.interval,
+                "threshold": cli.threshold,
+                "emit_initial": cli.emit_initial,
+            },
         ),
     )
