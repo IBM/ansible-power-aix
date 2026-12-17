@@ -1,21 +1,25 @@
-# Copyright: (c) 2020- IBM, Inc
+# Copyright (c) 2024, IBM Corporation
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
-
-# Copyright (c) IBM
 # SPDX-License-Identifier: Apache-2.0
-#
 
-# pylint: disable=duplicate-code
+"""EDA Event Source Plugin — Watch filesystem utilization on AIX hosts over SSH."""
+
 
 from __future__ import annotations
 
 import asyncio
-import logging
 from datetime import datetime, timezone
+
+try:
+    from datetime import UTC
+except ImportError:
+    UTC = timezone.utc  # type: ignore[attr-defined]
+
+import logging
 from pathlib import Path
 from typing import Any
 
-import paramiko  # pylint: disable=import-error
+import paramiko
 
 logger = logging.getLogger("ibm.power_aix.aix_filesystem_watch")
 
@@ -232,7 +236,10 @@ filesystem:
 """
 
 
-def _parse_df_output(output: str, filter_filesystems: list[str] | None = None) -> list[dict[str, Any]]:
+def _parse_df_output(
+    output: str,
+    filter_filesystems: list[str] | None = None,
+) -> list[dict[str, Any]]:
     """Parse AIX df -g output and extract filesystem information.
 
     AIX df -g output format:
@@ -266,7 +273,7 @@ def _parse_df_output(output: str, filter_filesystems: list[str] | None = None) -
                 "no usage data available (fields show '-'). "
                 "This is normal for virtual/special filesystems "
                 "like /proc, /dev, or unmounted devices.",
-                device, mount
+                device, mount,
             )
             continue
 
@@ -296,12 +303,12 @@ def _parse_df_output(output: str, filter_filesystems: list[str] | None = None) -
     return filesystems
 
 
-# pylint: disable=too-many-instance-attributes
 class _SSHClient:
     def __init__(
         self,
         host: str,
         username: str,
+        *,
         port: int = 22,
         key_path: str | None = None,
         password: str | None = None,
@@ -318,6 +325,7 @@ class _SSHClient:
         self._client = None
 
     def connect(self) -> None:
+        """Connect to the remote host using SSH."""
         if self._client:
             return
         self._client = paramiko.SSHClient()
@@ -356,6 +364,7 @@ class _SSHClient:
         )
 
     def run(self, cmd: str) -> str:
+        """Run a command on the remote host and return output."""
         if not self._client:
             self.connect()
         _stdin, stdout, stderr = self._client.exec_command(cmd, timeout=self.timeout)
@@ -368,6 +377,7 @@ class _SSHClient:
         return out
 
     def close(self) -> None:
+        """Close the SSH client connection."""
         try:
             if self._client:
                 self._client.close()
@@ -400,14 +410,50 @@ def _create_ssh_clients(hosts: list[dict[str, Any]]) -> dict[str, _SSHClient]:
     return clients
 
 
+def _build_error_event(host: str, error: str) -> dict[str, Any]:
+    """Create error event dictionary."""
+    return {
+        "timestamp": datetime.now(UTC).isoformat(),
+        "host": host,
+        "error": error,
+        "source": "aix_filesystem_watch",
+        "severity": "error",
+    }
+
+
+def _build_fs_event(
+    host: str,
+    fs: dict[str, Any],
+    *,
+    threshold: float,
+    crossed: bool,
+) -> dict[str, Any]:
+    """Create filesystem event dictionary."""
+    return {
+        "timestamp": datetime.now(UTC).isoformat(),
+        "host": host,
+        "filesystem": {
+            "mount": fs["mount"],
+            "device": fs["device"],
+            "percent": fs["percent"],
+            "size_gb": fs["size_gb"],
+            "used_gb": fs["used_gb"],
+            "free_gb": fs["free_gb"],
+        },
+        "threshold": threshold,
+        "crossed": crossed,
+        "source": "aix_filesystem_watch",
+    }
+
+
 async def _poll_host(
     host_config: dict[str, Any],
     client: _SSHClient,
     queue: asyncio.Queue,
+    *,
     sample_cmd: str,
     filter_filesystems: list[str] | None,
     threshold: float,
-    *,
     emit_only_above: bool,
 ) -> None:
     """Poll a single host for filesystem usage.
@@ -424,73 +470,27 @@ async def _poll_host(
     """
     host = host_config["host"]
 
-    def _validate_filesystems(filesystems: list) -> None:
-        """Validate that filesystems were returned.
-
-        Args:
-            filesystems: List of filesystem data
-
-        Raises:
-            ValueError: If no filesystems were returned
-
-        """
+    try:
+        out = await asyncio.to_thread(client.run, sample_cmd)
+        filesystems = _parse_df_output(out, filter_filesystems)
         if not filesystems:
             msg = "No filesystem data returned or no filesystems match filter"
-            raise ValueError(msg)
+            await queue.put(_build_error_event(host, msg))
+            return
 
-    try:
-        # Run df command
-        out = await asyncio.to_thread(client.run, sample_cmd)  # pylint: disable=no-member
-        filesystems = _parse_df_output(out, filter_filesystems)
-        _validate_filesystems(filesystems)
-
-        # Emit event for each filesystem
         for fs in filesystems:
             crossed = fs["percent"] >= threshold
             if (not emit_only_above) or crossed:
-                event = {
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "host": host,
-                    "filesystem": {
-                        "mount": fs["mount"],
-                        "device": fs["device"],
-                        "percent": fs["percent"],
-                        "size_gb": fs["size_gb"],
-                        "used_gb": fs["used_gb"],
-                        "free_gb": fs["free_gb"],
-                    },
-                    "threshold": threshold,
-                    "crossed": crossed,
-                    "source": "aix_filesystem_watch",
-                }
-                await queue.put(event)
-    # FIX 3: catch ChannelException + SSHException to prevent plugin crash
+                await queue.put(_build_fs_event(host, fs, threshold=threshold, crossed=crossed))
     except paramiko.ssh_exception.SSHException as e:
-        # Expected connection failure: log without a traceback.
         logger.error(  # noqa: TRY400
             "SSH connection REJECTED for host '%s': %s",
-            host, e
+            host, e,
         )
-        err_event = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "host": host,
-            "error": str(e),
-            "source": "aix_filesystem_watch",
-            "severity": "error",
-        }
-        await queue.put(err_event)
+        await queue.put(_build_error_event(host, str(e)))
         client.close()
-
-    except (ValueError, RuntimeError, OSError) as e:
-        err_event = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "host": host,
-            "error": str(e),
-            "source": "aix_filesystem_watch",
-            "severity": "error",
-        }
-        # Always emit errors so rules can alert
-        await queue.put(err_event)
+    except (RuntimeError, OSError) as e:
+        await queue.put(_build_error_event(host, str(e)))
 
 
 async def main(queue: asyncio.Queue, args: dict[str, Any]) -> None:
@@ -522,7 +522,15 @@ async def main(queue: asyncio.Queue, args: dict[str, Any]) -> None:
 
             # Poll all hosts concurrently
             await asyncio.gather(*(
-                _poll_host(h, clients[h["host"]], queue, sample_cmd, filter_filesystems, threshold, emit_only_above=emit_only_above)
+                _poll_host(
+                    h,
+                    clients[h["host"]],
+                    queue,
+                    sample_cmd=sample_cmd,
+                    filter_filesystems=filter_filesystems,
+                    threshold=threshold,
+                    emit_only_above=emit_only_above,
+                )
                 for h in hosts
             ))
 

@@ -1,34 +1,26 @@
-# Copyright: (c) 2020- IBM, Inc
+# Copyright (c) 2024, IBM Corporation
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
-# Copyright (c) IBM
 # SPDX-License-Identifier: Apache-2.0
-# pylint: disable=duplicate-code
 
-# =============================================================================
-# aix_disk_watch.py
-#
-# EDA Event Source Plugin — samples disk I/O statistics on one or more remote
-# AIX hosts over SSH and pushes one event per disk into the ansible-rulebook
-# event queue so EDA rules can react automatically.
-#
-# HOW IT WORKS (simple version):
-#   1. Every N sec → SSH into each AIX host (all hosts at the same time),
-#                    run "iostat -d 5 2" and parse the second report.
-#   2. Per disk    → compare tps with tps_threshold and set "crossed".
-#   3. EDA rules   → fire Ansible playbooks when a disk crosses the threshold.
-#   4. On failure  → emit an error event so a rule can alert.
-# =============================================================================
+"""EDA Event Source Plugin — sample disk I/O statistics on AIX hosts over SSH."""
+
 
 from __future__ import absolute_import, annotations, division, print_function
 __metaclass__ = type
 
 import asyncio
-import logging
 from datetime import datetime, timezone
+
+try:
+    from datetime import UTC
+except ImportError:
+    UTC = timezone.utc  # type: ignore[attr-defined]
+
+import logging
 from pathlib import Path
 from typing import Any
 
-import paramiko  # pylint: disable=import-error
+import paramiko
 
 _logger = logging.getLogger("ibm.power_aix.aix_disk_watch")
 
@@ -284,7 +276,7 @@ def get_current_timestamp() -> str:
     Example return value: '2026-05-01T10:23:44.123456+00:00'
     This is stamped onto every event so EDA rules know when it was emitted.
     """
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def load_ssh_key(key_path: str | None, hostname: str) -> paramiko.PKey | None:
@@ -299,11 +291,18 @@ def load_ssh_key(key_path: str | None, hostname: str) -> paramiko.PKey | None:
 
     expanded = str(Path(key_path).expanduser())
     load_errors = []
-    for key_cls in _KEY_CLASSES:
+
+    def _try_load(key_cls: type[paramiko.PKey]) -> paramiko.PKey | None:
         try:
             return key_cls.from_private_key_file(expanded)
         except (paramiko.SSHException, OSError) as exc:
             load_errors.append(f"{key_cls.__name__}: {exc}")
+            return None
+
+    for key_cls in _KEY_CLASSES:
+        pkey = _try_load(key_cls)
+        if pkey:
+            return pkey
 
     _logger.warning(
         "Could not load private key '%s' for %s (%s). "
@@ -413,7 +412,37 @@ def run_sample_cmd(
     return out
 
 
-def parse_iostat_output(output: str, filter_disks: list[str] | None = None) -> list[dict[str, Any]]:
+def _parse_disk_row(parts: list[str]) -> dict[str, Any] | None:
+    """Parse a single disk row from iostat output."""
+    try:
+        name = parts[0]
+        tm_act = float(parts[1])
+        kbps_total = float(parts[2])
+        tps = float(parts[3])
+        kb_read = float(parts[4])
+        kb_write = float(parts[5])
+    except (ValueError, IndexError):
+        return None
+
+    kb_moved = kb_read + kb_write
+    read_share = kb_read / kb_moved if kb_moved > 0 else 0.0
+    kbps_read = kbps_total * read_share
+    kbps_write = kbps_total - kbps_read
+
+    return {
+        "name": name,
+        "tm_act": round(tm_act, 2),
+        "tps": round(tps, 2),
+        "kbps_read": round(kbps_read, 2),
+        "kbps_write": round(kbps_write, 2),
+        "kbps_total": round(kbps_total, 2),
+    }
+
+
+def parse_iostat_output(
+    output: str,
+    filter_disks: list[str] | None = None,
+) -> list[dict[str, Any]]:
     """Parse AIX C(iostat -d) output and extract per-disk I/O statistics.
 
     AIX C(iostat -d) output format (second sample block is used)::
@@ -461,38 +490,12 @@ def parse_iostat_output(output: str, filter_disks: list[str] | None = None) -> l
         if len(parts) < _IOSTAT_FIELDS:
             continue
 
-        name = parts[0]
-
-        if filter_disks and name not in filter_disks:
+        if filter_disks and parts[0] not in filter_disks:
             continue
 
-        try:
-            # Column indices: 0=name, 1=%tm_act, 2=Kbps(total), 3=tps, 4=Kb_read, 5=Kb_wrtn
-            tm_act = float(parts[1])
-            kbps_total = float(parts[2])
-            tps = float(parts[3])
-            kb_read = float(parts[4])
-            kb_write = float(parts[5])
-        except ValueError:
-            # Skip lines that do not parse correctly (e.g. aggregate lines).
-            continue
-
-        # Kb_read/Kb_wrtn are KB moved during the sample, not rates. Split the
-        # Kbps rate by their share so the result is KB/s for any sample length.
-        kb_moved = kb_read + kb_write
-        read_share = kb_read / kb_moved if kb_moved > 0 else 0.0
-        kbps_read = kbps_total * read_share
-        kbps_write = kbps_total - kbps_read
-
-        # Later sample blocks overwrite earlier ones for the same disk
-        disks[name] = {
-            "name": name,
-            "tm_act": round(tm_act, 2),
-            "tps": round(tps, 2),
-            "kbps_read": round(kbps_read, 2),
-            "kbps_write": round(kbps_write, 2),
-            "kbps_total": round(kbps_total, 2),
-        }
+        disk_info = _parse_disk_row(parts)
+        if disk_info is not None:
+            disks[parts[0]] = disk_info
 
     return list(disks.values())
 

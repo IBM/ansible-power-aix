@@ -1,25 +1,25 @@
-# Copyright: (c) 2020- IBM, Inc
+# Copyright (c) 2024, IBM Corporation
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
-
-# Copyright (c) IBM
 # SPDX-License-Identifier: Apache-2.0
-#
-# NOTE: Technology Preview
-# This EDA event source is provided as a Technology Preview (Beta).
-# It is intended for early evaluation and feedback and is not recommended
-# for production use. Interfaces/behavior may change in future releases.
 
-# pylint: disable=duplicate-code
+"""EDA Event Source Plugin — Watch CPU utilization on AIX hosts over SSH."""
+
 
 from __future__ import annotations
 
 import asyncio
-import logging
 from datetime import datetime, timezone
+
+try:
+    from datetime import UTC
+except ImportError:
+    UTC = timezone.utc  # type: ignore[attr-defined]
+
+import logging
 from pathlib import Path
 from typing import Any
 
-import paramiko  # pylint: disable=import-error
+import paramiko
 
 logger = logging.getLogger("ibm.power_aix.aix_cpu_watch")
 
@@ -298,7 +298,7 @@ def _compute_cpu_usage_from_vmstat(output: str) -> dict[str, float]:
 
 def _error_event(host: str, error: str) -> dict[str, Any]:
     return {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "host": host,
         "error": error,
         "source": SOURCE_ID,
@@ -313,7 +313,6 @@ def _try_load_key(key_cls: type[paramiko.PKey], key_path: str) -> paramiko.PKey 
         return None
 
 
-# pylint: disable=too-many-instance-attributes
 class _SSHClient:
     def __init__(
         self,
@@ -346,6 +345,7 @@ class _SSHClient:
         return None
 
     def connect(self) -> None:
+        """Connect to the remote host using SSH."""
         if self._client:
             return
         client = paramiko.SSHClient()
@@ -380,6 +380,7 @@ class _SSHClient:
         self._client = client
 
     def run(self, cmd: str) -> str:
+        """Run a command on the remote host and return output."""
         self.connect()
         _stdin, stdout, stderr = self._client.exec_command(cmd, timeout=self.timeout)
         out = stdout.read().decode(errors="ignore")
@@ -391,6 +392,7 @@ class _SSHClient:
         return out
 
     def close(self) -> None:
+        """Close the SSH client connection."""
         try:
             if self._client:
                 self._client.close()
@@ -433,7 +435,7 @@ async def _poll_host(
 
     await queue.put(
         {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "host": host,
             "cpu": {
                 "percent": round(cpu["usage"], 2),
@@ -445,7 +447,7 @@ async def _poll_host(
             "threshold": threshold,
             "crossed": crossed,
             "source": SOURCE_ID,
-        }
+        },
     )
 
 
@@ -496,7 +498,7 @@ async def main(queue: asyncio.Queue, args: dict[str, Any]) -> None:
                         queue=queue,
                     )
                     for h in hosts
-                )
+                ),
             )
             await asyncio.sleep(max(0.0, interval - (loop.time() - start)))
     finally:

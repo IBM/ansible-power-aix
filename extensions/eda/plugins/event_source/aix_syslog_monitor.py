@@ -1,35 +1,27 @@
-# Copyright: (c) 2020- IBM, Inc
+# Copyright (c) 2024, IBM Corporation
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
-# Copyright (c) IBM
 # SPDX-License-Identifier: Apache-2.0
 
-# =============================================================================
-# aix_syslog_monitor.py
-#
-# EDA Event Source Plugin — monitors the AIX syslog file on one or more
-# remote AIX hosts over SSH and pushes new log entries into the
-# ansible-rulebook event queue so EDA rules can react automatically.
-#
-# HOW IT WORKS (simple version):
-#   1. On startup  -> SSH into each AIX host, read the syslog file,
-#                     remember how many bytes have been read (the "watermark").
-#   2. Every N sec -> SSH back in, read only the NEW bytes since last poll,
-#                     parse each new line, push matching entries to EDA.
-#   3. EDA rules   -> fire Ansible playbooks based on severity / facility.
-#
-# =============================================================================
+"""EDA Event Source Plugin — monitors the AIX syslog file on remote AIX hosts."""
+
 
 from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
 import asyncio
-import logging
-import re
 from datetime import datetime, timezone
+
+try:
+    from datetime import UTC
+except ImportError:
+    UTC = timezone.utc  # type: ignore[attr-defined]
+
+import logging
 from pathlib import Path
+import re
 from typing import Any
 
-import paramiko  # pylint: disable=import-error
+import paramiko
 
 _logger = logging.getLogger("ibm.power_aix.aix_syslog_monitor")
 
@@ -280,7 +272,7 @@ _SYSLOG_LINE_RE = re.compile(
     r"(\S+)\s+"                          # hostname
     r"([^:]*:[^\s]*)\s+"                 # facility:severity field
     r"(\S+?)(?:\[(\d+)\])?:\s+"         # program[pid]: (pid optional)
-    r"(.*)"                              # message (rest of line)
+    r"(.*)",                             # message (rest of line)
 )
 
 
@@ -410,7 +402,7 @@ def get_current_timestamp() -> str:
     Example: '2026-08-06T05:04:22.123456+00:00'
     Stamped onto every event so EDA rules know exactly when it was emitted.
     """
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def load_ssh_key(key_path: str | None) -> paramiko.PKey | None:
@@ -445,7 +437,8 @@ def create_ssh_client(host_info: dict[str, Any]) -> paramiko.SSHClient:
         client.load_host_keys(str(known_hosts_path))
     else:
         _logger.warning(
-            "known_hosts file not found at '%s'. All connections will be rejected. Run: ssh-keyscan %s >> %s",
+            "known_hosts file not found at '%s'. All connections will be rejected. "
+            "Run: ssh-keyscan %s >> %s",
             known_hosts_path, host_info["host"], known_hosts_path,
         )
     client.set_missing_host_key_policy(paramiko.RejectPolicy())
@@ -563,7 +556,7 @@ def get_file_size(ssh_client: paramiko.SSHClient, log_path: str) -> int:
         result = stdout.read().decode(errors="ignore").strip()
         if result.isdigit():
             return int(result)
-    except Exception:
+    except (OSError, paramiko.SSHException, ValueError):
         _logger.warning("Could not get size of '%s'; using 0.", log_path, exc_info=True)
     return 0
 
@@ -599,7 +592,7 @@ def read_new_lines(
         # New offset = old offset + number of bytes we just read
         new_offset = last_offset + len(new_text.encode())
 
-    except Exception:
+    except (OSError, paramiko.SSHException, ValueError):
         # Return empty text and keep the old offset unchanged
         _logger.warning("Could not read new lines from '%s'.", log_path, exc_info=True)
         return "", last_offset
@@ -649,7 +642,7 @@ async def initial_scan(
                     "source": "aix_syslog_monitor",
                     "severity": "critical",
                     "event_timestamp": get_current_timestamp(),
-                }
+                },
             })
             ssh_client.close()
             return   # stop processing this host — do not set a watermark
