@@ -328,11 +328,14 @@ HTTP_OK = 200  # HTTP status code for successful requests
 class FLRTMonitorError(Exception):
     """Base exception for FLRT Monitor errors."""
 
+
 class FLRTDownloadError(FLRTMonitorError):
     """Exception raised when CSV download fails."""
 
+
 class FLRTConfigError(FLRTMonitorError):
     """Exception raised for configuration errors."""
+
 
 # Configure logging
 def setup_logging(log_level: str = "INFO") -> logging.Logger:
@@ -368,6 +371,7 @@ def setup_logging(log_level: str = "INFO") -> logging.Logger:
     logger.addHandler(handler)
     return logger
 
+
 async def _initialize_monitor(monitor: FLRTMonitor, logger: logging.Logger) -> None:
     """Initialize the FLRT monitor.
 
@@ -386,6 +390,7 @@ async def _initialize_monitor(monitor: FLRTMonitor, logger: logging.Logger) -> N
         logger.exception("Initialization failed")
         msg = f"Initialization failed: {e!s}"
         raise FLRTMonitorError(msg) from e
+
 
 async def _emit_startup_events(
     monitor: FLRTMonitor,
@@ -408,6 +413,7 @@ async def _emit_startup_events(
             await queue.put(event)
     except (OSError, ValueError, RuntimeError):
         logger.exception("Failed to get initial vulnerabilities")
+
 
 async def _check_for_updates_iteration(
     monitor: FLRTMonitor,
@@ -440,6 +446,7 @@ async def _check_for_updates_iteration(
     else:
         logger.debug("No new vulnerabilities found")
 
+
 async def _monitoring_loop(
     monitor: FLRTMonitor,
     queue: asyncio.Queue,
@@ -460,20 +467,18 @@ async def _monitoring_loop(
     consecutive_errors = 0
     max_consecutive_errors = 5
 
-    while True:
+    async def _poll_step() -> bool:
+        nonlocal consecutive_errors
         try:
             await _check_for_updates_iteration(monitor, queue, csv_url, logger)
-            # Reset error counter on success
             consecutive_errors = 0
             await asyncio.sleep(poll_interval)
-
         except (OSError, ValueError, RuntimeError) as e:
             consecutive_errors += 1
             logger.exception(
                 "Error in monitoring loop (attempt %s/%s)",
                 consecutive_errors, max_consecutive_errors,
             )
-
             error_event = {
                 "type": "error",
                 "error": str(e),
@@ -487,12 +492,17 @@ async def _monitoring_loop(
                     "Too many consecutive errors (%s). Stopping monitor.",
                     consecutive_errors,
                 )
-                break
+                return False
 
-            # Exponential backoff
-            backoff_delay = min(60 * (2 ** consecutive_errors), 300)  # Max 5 minutes
+            backoff_delay = min(60 * (2 ** consecutive_errors), 300)
             logger.info("Waiting %ss before retry...", backoff_delay)
             await asyncio.sleep(backoff_delay)
+        return True
+
+    while True:
+        if not await _poll_step():
+            break
+
 
 async def main(
     queue: asyncio.Queue,
@@ -563,6 +573,7 @@ async def main(
 
     # Run monitoring loop
     await _monitoring_loop(monitor, queue, config["poll_interval"], config["csv_url"], logger)
+
 
 def validate_configuration(args: dict[str, Any], logger: logging.Logger) -> dict[str, Any]:
     """Validate and normalize configuration parameters.
@@ -645,6 +656,7 @@ def validate_configuration(args: dict[str, Any], logger: logging.Logger) -> dict
     config["request_timeout"] = int(args.get("request_timeout", DEFAULT_REQUEST_TIMEOUT))
 
     return config
+
 
 class FLRTMonitor:
     """Monitor IBM FLRT CSV for changes and new vulnerabilities."""
@@ -957,6 +969,7 @@ class FLRTMonitor:
             "source": "flrt_monitor",
         }
 
+
 if __name__ == "__main__":
     # Allow testing the plugin standalone
 
@@ -964,17 +977,10 @@ if __name__ == "__main__":
         """Mock queue for testing."""
 
         async def put(self, item: dict[str, Any]) -> None:
-            """Put an item in the mock queue.
+            """Put an item in the mock queue."""
 
-            Args:
-                item: Event dictionary to add to queue
-
-            """
     async def test() -> None:
-        """Test function for FLRT monitor.
-
-        Creates a mock queue and runs the main function with test configuration.
-        """
+        """Test function for FLRT monitor."""
         queue = MockQueue()
         args = {
             "poll_interval": 10,

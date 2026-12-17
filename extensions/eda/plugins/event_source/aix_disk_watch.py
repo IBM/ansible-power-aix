@@ -285,11 +285,18 @@ def load_ssh_key(key_path: str | None, hostname: str) -> paramiko.PKey | None:
 
     expanded = str(Path(key_path).expanduser())
     load_errors = []
-    for key_cls in _KEY_CLASSES:
+
+    def _try_load(key_cls: type[paramiko.PKey]) -> paramiko.PKey | None:
         try:
             return key_cls.from_private_key_file(expanded)
         except (paramiko.SSHException, OSError) as exc:
             load_errors.append(f"{key_cls.__name__}: {exc}")
+            return None
+
+    for key_cls in _KEY_CLASSES:
+        pkey = _try_load(key_cls)
+        if pkey:
+            return pkey
 
     _logger.warning(
         "Could not load private key '%s' for %s (%s). "

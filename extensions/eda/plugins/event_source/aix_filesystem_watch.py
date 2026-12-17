@@ -469,7 +469,8 @@ async def _poll_host(
         filesystems = _parse_df_output(out, filter_filesystems)
         if not filesystems:
             msg = "No filesystem data returned or no filesystems match filter"
-            raise ValueError(msg)
+            await queue.put(_build_error_event(host, msg))
+            return
 
         for fs in filesystems:
             crossed = fs["percent"] >= threshold
@@ -482,7 +483,7 @@ async def _poll_host(
         )
         await queue.put(_build_error_event(host, str(e)))
         client.close()
-    except (ValueError, RuntimeError, OSError) as e:
+    except (RuntimeError, OSError) as e:
         await queue.put(_build_error_event(host, str(e)))
 
 

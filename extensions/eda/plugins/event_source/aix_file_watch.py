@@ -395,15 +395,20 @@ def get_file_info(
 
         # Get checksum
         checksum = get_file_checksum(ssh_client, file_path)
-        return {
-            "exists": True,
-            "checksum": checksum,
-            "permissions": permissions,
-            "owner": owner,
-            "size": size,
-        }
+        err = None
     except (OSError, ValueError) as e:
-        return {"exists": False, "error": str(e)}
+        err = str(e)
+
+    if err is not None:
+        return {"exists": False, "error": err}
+
+    return {
+        "exists": True,
+        "checksum": checksum,
+        "permissions": permissions,
+        "owner": owner,
+        "size": size,
+    }
 
 
 def detect_changes(
