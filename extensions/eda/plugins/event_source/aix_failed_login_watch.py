@@ -9,7 +9,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from datetime import UTC, datetime
+from datetime import datetime, timezone
+
+try:
+    from datetime import UTC
+except ImportError:
+    UTC = timezone.utc  # type: ignore[attr-defined]
+
 import logging
 from pathlib import Path
 import re
@@ -17,6 +23,7 @@ import shlex
 from typing import Any
 
 import paramiko
+
 logger = logging.getLogger("ibm.power_aix.aix_failed_login_watch")
 
 DOCUMENTATION = r"""
