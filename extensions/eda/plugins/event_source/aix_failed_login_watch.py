@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 try:
     from datetime import UTC
 except ImportError:
-    UTC = timezone.utc  # type: ignore[attr-defined]
+    UTC = timezone(timedelta(0))
 
 import logging
 from pathlib import Path
